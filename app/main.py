@@ -1,1 +1,139 @@
+from __future__ import annotations
 
+import asyncio
+import hmac
+import json
+import time
+from contextlib import asynccontextmanager
+from typing import AsyncIterator
+
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from .agent import Agent, SessionStore
+from .config import ROOT, settings
+from .llm import ollama
+from .safety import ToolError, resolve_confirmation, resolve_safe
+from .tools.browser import BROWSER
+
+WEB = ROOT / "web"
+agent = Agent()
+sessions = SessionStore()
+run_lock = asyncio.Lock()
+_fails: dict[str, tuple[int, float]] = {}
+
+
+async def _reaper() -> None:
+    while True:
+        await asyncio.sleep(60)
+        await BROWSER.close_if_idle()
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    if len(settings.token) < 12 or settings.token == "change-me":
+        raise RuntimeError("Set a strong APP_TOKEN in .env (run ./setup.sh)")
+    task = asyncio.create_task(_reaper())
+    try:
+        yield
+    finally:
+        task.cancel()
+        await BROWSER.close()
+
+
+app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):  # type: ignore[no-untyped-def]
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; img-src 'self' blob: data:; frame-src blob:; "
+        "style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'"
+    )
+    return response
+
+
+async def require_auth(request: Request) -> None:
+    ip = request.client.host if request.client else "unknown"
+    fails, until = _fails.get(ip, (0, 0.0))
+    if until > time.time():
+        raise HTTPException(429, "Too many attempts, try later")
+    supplied = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
+    if not hmac.compare_digest(supplied.encode(), settings.token.encode()):
+        fails += 1
+        _fails[ip] = (fails, time.time() + 300 if fails >= 5 else 0.0)
+        raise HTTPException(401, "Unauthorized")
+    _fails.pop(ip, None)
+
+
+class ChatIn(BaseModel):
+    message: str = Field(min_length=1, max_length=4000)
+    session_id: str = Field(min_length=1, max_length=64)
+
+
+class ResetIn(BaseModel):
+    session_id: str = Field(min_length=1, max_length=64)
+
+
+class ConfirmIn(BaseModel):
+    id: str = Field(min_length=1, max_length=32)
+    approve: bool
+
+
+@app.get("/api/health")
+async def health() -> dict[str, bool]:
+    return {"ok": True}
+
+
+@app.get("/api/ping", dependencies=[Depends(require_auth)])
+async def ping() -> dict[str, object]:
+    return {"ok": True, "model": settings.model, "model_ready": await ollama.model_ready()}
+
+
+@app.post("/api/chat", dependencies=[Depends(require_auth)])
+async def chat(body: ChatIn) -> StreamingResponse:
+    session = sessions.get(body.session_id)
+
+    async def stream() -> AsyncIterator[str]:
+        if run_lock.locked():
+            yield f"data: {json.dumps({'type': 'status', 'text': 'waiting for previous task...'})}\n\n"
+        async with run_lock:
+            async for event in agent.run(session, body.message):
+                yield f"data: {json.dumps(event)}\n\n"
+        yield 'data: {"type": "done"}\n\n'
+
+    return StreamingResponse(
+        stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+    )
+
+
+@app.post("/api/reset", dependencies=[Depends(require_auth)])
+async def reset(body: ResetIn) -> dict[str, bool]:
+    sessions.reset(body.session_id)
+    return {"ok": True}
+
+
+@app.post("/api/confirm", dependencies=[Depends(require_auth)])
+async def confirm(body: ConfirmIn) -> dict[str, str]:
+    return {"message": await resolve_confirmation(body.id, body.approve)}
+
+
+@app.get("/api/file", dependencies=[Depends(require_auth)])
+async def get_file(path: str) -> FileResponse:
+    try:
+        p = resolve_safe(path)
+    except ToolError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    if not p.is_file():
+        raise HTTPException(404, "not found")
+    if p.stat().st_size > 100 * 1024 * 1024:
+        raise HTTPException(413, "file too large")
+    return FileResponse(p, filename=p.name, content_disposition_type="inline")
+
+
+app.mount("/", StaticFiles(directory=WEB, html=True), name="web")
