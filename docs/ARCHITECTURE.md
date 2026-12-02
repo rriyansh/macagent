@@ -1,1 +1,56 @@
+# Architecture & Engineering Decisions
 
+## Topology
+
+```
+ iPhone (Safari PWA, Home Screen)
+        |  HTTPS, WireGuard-encrypted (Tailscale)
+        v
+ [Tailscale node on MacBook]  `tailscale serve` -> https://<mac>.<tailnet>.ts.net
+        |  loopback only
+        v
+ FastAPI (127.0.0.1:8765)  -- bearer token, lockout, CSP
+   |-- /api/chat (SSE)  -->  Agent (ReAct loop, 1 task at a time)
+   |                           |-- dual-mode parser (native tools + JSON fallback)
+   |                           |-- rolling memory + context pruning
+   |                           `-- Ollama http://localhost:11434 (qwen2.5:3b, CPU)
+   |-- /api/confirm      -->  approval queue (deletes)
+   `-- /api/file         -->  sandboxed download/preview
+                               Tools
+                               |-- fs: workspace-write, read-roots-read
+                               |-- shell: zsh, blocklist, timeout, nice
+                               `-- browser: Playwright -> Brave (dedicated persistent profile)
+ caffeinate -ims wraps the server; Ollama keeps one model resident for 10 min.
+```
+
+## Model and Ollama parameters (2019 Intel i7, CPU/AVX2 only)
+
+| Setting | Value | Why |
+|---|---|---|
+| Model | `qwen2.5:3b` (Q4_K_M, ~1.9 GB) | Best tool-calling accuracy in the 3B class; fits RAM easily; ~5-10 tokens/s on this CPU |
+| `num_ctx` | 4096 | KV-cache and prompt-eval cost grow with context; 4k is enough for tool loops |
+| `num_thread` | 4 | Leaves cores for macOS and Brave, keeps fans/thermals sane (6-core i7: raise to 6 only if cool) |
+| `num_predict` | 768 | Caps runaway generations |
+| `temperature` | 0.1 | Deterministic tool calls |
+| `keep_alive` | 10m | Model unloads when idle, so the Mac cools down between tasks |
+| `OLLAMA_NUM_PARALLEL=1`, `OLLAMA_MAX_LOADED_MODELS=1` | set by `run.sh` | No concurrent inference, no second model in RAM |
+
+Additional thermal governance: one agent run at a time (global lock), shell commands run under `nice -n 10`, Brave closes after 5 idle minutes, history pruned to about half the prompt budget, tool output capped (2500 chars).
+
+`llama3.2:3b` also works: set `OLLAMA_MODEL`. Any model that rejects `tools` is detected and the agent switches to text-JSON mode automatically.
+
+## Agent engine
+
+1. Native Ollama `tools` calling first. If the model returns text instead, the fallback parser extracts JSON from prose, code fences, `<tool_call>` tags, single-quoted dicts and trailing commas.
+2. Self-correction: tool names are fuzzy-matched, argument aliases (`file` -> `path`) and types are coerced, missing arguments produce an `ERROR:` observation so the model retries; malformed attempts and empty replies get one nudge each.
+3. Memory: only user/assistant turns persist between tasks (tool traces are dropped); oldest turns are pruned by token estimate; old tool observations inside a task are truncated before every model call.
+
+## Security model
+
+- Network: server binds loopback; Tailscale Serve is the only way in (tailnet devices only, never the public internet). If Serve is unavailable, it binds the Tailscale IP, never `0.0.0.0`.
+- Auth: random 48-hex bearer token, constant-time compare, 5-failure lockout, token stored in the PWA's localStorage (password field lets iCloud Keychain remember it).
+- Files: reads limited to workspace + `READ_ROOTS`; writes, moves and deletes only inside the workspace; `/System`, `/Library`, `~/Library`, dotfiles with secrets, this project (`.env`) and the Brave profile (cookies) are always denied; paths are resolved through symlinks.
+- Deletes: never executed by the model; they queue an approval card on the phone.
+- Shell: blocklist (rm, sudo, interpreters, kill, osascript, protected paths, pipe-to-shell, redirects outside workspace), 60 s max timeout, output truncated, environment stripped of the token. A blocklist is defense in depth, not a sandbox: treat the agent as having the Mac user's trust level inside the workspace.
+- Browser: private/loopback/tailnet addresses blocked; logins live in a dedicated Brave profile you sign into once, so no passwords are ever stored in code.
+- Prompt injection: web pages and files can contain hostile instructions. The guardrails above limit the damage; do not point the agent at untrusted sites with sensitive sessions open.
