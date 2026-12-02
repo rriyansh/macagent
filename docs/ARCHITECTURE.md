@@ -16,11 +16,15 @@
    |                           `-- Ollama http://localhost:11434 (qwen2.5:3b, CPU)
    |-- /api/confirm      -->  approval queue (deletes)
    `-- /api/file         -->  sandboxed download/preview
-                               Tools
-                               |-- fs: workspace-write, read-roots-read
-                               |-- shell: zsh, blocklist, timeout, nice
-                               `-- browser: Playwright -> Brave (dedicated persistent profile)
- caffeinate -ims wraps the server; Ollama keeps one model resident for 10 min.
+                                Tools
+                                |-- fs: workspace-write, read-roots-read
+                                |-- shell: zsh, blocklist, timeout, nice
+                                |-- browser: Playwright -> Brave (dedicated persistent profile)
+                                `-- macapps: list/launch/focus/quit/type/hotkey/menu/windows/screenshot
+                                               over ALL installed .app bundles via osascript/System Events/
+                                               open -a (system-critical processes are protected)
+   caffeinate -ims wraps the server; Ollama keeps one model resident for 10 min.
+   ./run.sh test starts uvicorn, polls /api/health until ready, runs e2e, then shuts the server down.
 ```
 
 ## Model and Ollama parameters (2019 Intel i7, CPU/AVX2 only)
@@ -44,6 +48,26 @@ Additional thermal governance: one agent run at a time (global lock), shell comm
 1. Native Ollama `tools` calling first. If the model returns text instead, the fallback parser extracts JSON from prose, code fences, `<tool_call>` tags, single-quoted dicts and trailing commas.
 2. Self-correction: tool names are fuzzy-matched, argument aliases (`file` -> `path`) and types are coerced, missing arguments produce an `ERROR:` observation so the model retries; malformed attempts and empty replies get one nudge each.
 3. Memory: only user/assistant turns persist between tasks (tool traces are dropped); oldest turns are pruned by token estimate; old tool observations inside a task are truncated before every model call.
+
+## Universal macOS application control
+
+The agent is no longer limited to Brave. `app/tools/macapps.py` discovers every installed `.app` bundle in `/Applications`, `/System/Applications`, and `~/Applications` (reading `CFBundleName`/`CFBundleIdentifier` from each `Info.plist`) and exposes:
+
+- `list_apps` — enumerate installed apps (optionally filtered by name/bundle id)
+- `launch_app` — `open -a <name>`
+- `focus_app` — `tell application <name> to activate`
+- `quit_app` — `tell application <name> to quit`
+- `run_applescript` — run AppleScript (destructive commands blocked)
+- `type_text` / `hotkey` — keystrokes via System Events
+- `click_menu` — menu bar navigation via System Events UI scripting
+- `get_windows` — list an app's open windows
+- `screenshot_app` — screen capture via `screencapture`
+
+Safety guardrails:
+- System-critical processes (loginwindow, Dock, Finder, SystemUIServer, WindowServer, kernel_task, launchd, spindump, sysdiagnose) can never be quit (`is_protected_app` in `app/safety.py`).
+- `run_applescript` blocks destructive commands (rm, sudo, shutdown, reboot, diskutil, launchctl, chown, chmod, passwd, tmutil, crontab, redirects, curl-to-shell).
+- `APP_CONTROL=true` in `.env` gates the entire app-control tool set.
+- Brave/Playwright browser automation is retained alongside universal app control.
 
 ## Security model
 
