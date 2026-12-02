@@ -1,1 +1,322 @@
+from __future__ import annotations
 
+import ast
+import asyncio
+import difflib
+import json
+import re
+import time
+from dataclasses import dataclass, field
+from datetime import date
+from typing import Any, AsyncIterator
+
+from .config import settings
+from .llm import OllamaError, ollama
+from .safety import ToolError
+from .tools import TOOLS
+from .tools.base import Tool
+
+FILE_RE = re.compile(r"\[file: ([^\]]+)\]")
+ATTEMPT_RE = re.compile(r'"(?:name|tool)"\s*:.*"(?:arguments|parameters|args)"', re.S)
+ARG_ALIASES = {
+    "file": "path", "filepath": "path", "file_path": "path", "filename": "path", "directory": "path",
+    "dir": "path", "folder": "path", "text": "content", "q": "query", "search": "query", "link": "url",
+    "source": "src", "destination": "dst", "dest": "dst",
+}
+Event = dict[str, Any]
+
+
+@dataclass
+class ToolCall:
+    name: str
+    arguments: dict[str, Any]
+
+
+@dataclass
+class Session:
+    history: list[dict[str, Any]] = field(default_factory=list)
+    touched: float = field(default_factory=time.time)
+
+
+class SessionStore:
+    def __init__(self) -> None:
+        self._sessions: dict[str, Session] = {}
+
+    def get(self, sid: str) -> Session:
+        s = self._sessions.get(sid)
+        if s is None:
+            if len(self._sessions) >= settings.max_sessions:
+                oldest = min(self._sessions, key=lambda k: self._sessions[k].touched)
+                del self._sessions[oldest]
+            s = self._sessions[sid] = Session()
+        return s
+
+    def reset(self, sid: str) -> None:
+        self._sessions.pop(sid, None)
+
+
+def resolve_tool(name: str) -> Tool | None:
+    key = name.strip().lower().replace("-", "_").replace(" ", "_")
+    if key in TOOLS:
+        return TOOLS[key]
+    match = difflib.get_close_matches(key, list(TOOLS), n=1, cutoff=0.75)
+    return TOOLS[match[0]] if match else None
+
+
+def _scan_json_objects(text: str) -> list[str]:
+    out: list[str] = []
+    depth, start, in_str, esc = 0, -1, False, False
+    for i, ch in enumerate(text):
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"' and depth > 0:
+            in_str = True
+        elif ch == "{":
+            if depth == 0:
+                start = i
+            depth += 1
+        elif ch == "}" and depth > 0:
+            depth -= 1
+            if depth == 0:
+                out.append(text[start : i + 1])
+    return out
+
+
+def _loads(raw: str) -> dict[str, Any] | None:
+    attempts = (
+        json.loads,
+        lambda s: json.loads(re.sub(r",\s*([}\]])", r"\1", s)),
+        ast.literal_eval,
+    )
+    for fn in attempts:
+        try:
+            value = fn(raw)
+        except Exception:
+            continue
+        if isinstance(value, dict):
+            return value
+    return None
+
+
+def _to_call(obj: dict[str, Any]) -> ToolCall | None:
+    if isinstance(obj.get("function"), dict):
+        obj = obj["function"]
+    name = obj.get("name") or obj.get("tool") or obj.get("tool_name") or obj.get("action")
+    args: Any = next((obj[k] for k in ("arguments", "parameters", "args", "input", "action_input") if k in obj), {})
+    if isinstance(args, str):
+        args = _loads(args) or {}
+    if not isinstance(name, str) or not isinstance(args, dict):
+        return None
+    return ToolCall(name, args)
+
+
+def extract_tool_calls(text: str) -> list[ToolCall]:
+    calls: list[ToolCall] = []
+    for raw in _scan_json_objects(text):
+        obj = _loads(raw)
+        if not obj:
+            continue
+        items = [i for i in obj["tool_calls"] if isinstance(i, dict)] if isinstance(obj.get("tool_calls"), list) else [obj]
+        for item in items:
+            call = _to_call(item)
+            if call and resolve_tool(call.name):
+                calls.append(call)
+    return calls
+
+
+def coerce_args(tool: Tool, args: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
+    props = tool.properties
+    clean: dict[str, Any] = {}
+    for key, value in args.items():
+        k = ARG_ALIASES.get(key.lower(), key)
+        if k not in props:
+            close = difflib.get_close_matches(k, list(props), n=1, cutoff=0.6)
+            k = close[0] if close else ""
+        if k and k not in clean:
+            clean[k] = value
+    for key, spec in props.items():
+        if key not in clean:
+            continue
+        kind, value = spec.get("type"), clean[key]
+        try:
+            if kind == "integer":
+                clean[key] = int(value)
+            elif kind == "boolean":
+                clean[key] = value if isinstance(value, bool) else str(value).lower() in {"true", "1", "yes"}
+            elif kind == "string" and not isinstance(value, str):
+                clean[key] = json.dumps(value) if isinstance(value, (dict, list)) else str(value)
+        except (TypeError, ValueError):
+            return clean, f"argument '{key}' must be {kind}"
+    missing = [r for r in tool.required if r not in clean]
+    if missing:
+        return clean, f"missing required argument(s): {', '.join(missing)}. Expected: {tool.signature()}"
+    return clean, None
+
+
+def est_tokens(messages: list[dict[str, Any]]) -> int:
+    chars = sum(
+        len(str(m.get("content") or "")) + (len(json.dumps(m["tool_calls"])) if m.get("tool_calls") else 0)
+        for m in messages
+    )
+    return chars // 3 + 4 * len(messages)
+
+
+def prune_history(history: list[dict[str, Any]], budget: int) -> None:
+    while len(history) > 2 and est_tokens(history) > budget:
+        del history[0:2]
+
+
+def fit(messages: list[dict[str, Any]], limit: int) -> None:
+    for m in messages[1:-1]:
+        is_obs = m["role"] == "tool" or (m["role"] == "user" and str(m["content"]).startswith("TOOL_RESULT"))
+        if is_obs and len(m["content"]) > 400:
+            m["content"] = m["content"][:400] + " ...[pruned]"
+    while est_tokens(messages) > limit and len(messages) > 3:
+        del messages[1]
+    while len(messages) > 2 and messages[1]["role"] == "tool":
+        del messages[1]
+
+
+def system_prompt() -> str:
+    sigs = "\n".join(f"- {t.signature()}" for t in TOOLS.values())
+    return (
+        f"You are an assistant running on the user's MacBook, controlled from their iPhone. Today is {date.today():%A %Y-%m-%d}. "
+        f"Workspace folder: {settings.workspace}. Relative paths are inside it.\n"
+        "Rules:\n"
+        "- Use tools for anything involving files, folders, commands or the web. Never invent file contents or search results.\n"
+        "- Call one tool at a time and wait for its TOOL_RESULT.\n"
+        '- To call a tool reply with ONLY JSON: {"name": "tool_name", "arguments": {...}}\n'
+        "- If a tool returns ERROR, fix the arguments and retry once, otherwise explain the problem.\n"
+        "- Deleting needs the user's approval: call delete_path, then tell the user to tap Approve.\n"
+        "- When finished, answer in short plain text for a phone screen. No JSON.\n"
+        f"Tools:\n{sigs}"
+    )
+
+
+def _looks_like_text(content: str) -> bool:
+    s = content.lstrip()
+    return bool(s) and not s.startswith(("{", "[", "<", "`"))
+
+
+def _brief(args: dict[str, Any]) -> dict[str, Any]:
+    return {k: (v[:80] if isinstance(v, str) else v) for k, v in args.items() if k != "content"}
+
+
+def _native_call(raw: Any) -> ToolCall | None:
+    fn = raw.get("function") if isinstance(raw, dict) else None
+    if not isinstance(fn, dict) or not isinstance(fn.get("name"), str):
+        return None
+    args = fn.get("arguments") or {}
+    if isinstance(args, str):
+        args = _loads(args) or {}
+    return ToolCall(fn["name"], args) if isinstance(args, dict) else None
+
+
+async def _execute(tool: Tool, args: dict[str, Any]) -> str:
+    try:
+        return await asyncio.wait_for(tool.run(args), settings.tool_timeout)
+    except ToolError as exc:
+        return f"ERROR: {exc}"
+    except asyncio.TimeoutError:
+        return f"ERROR: tool timed out after {settings.tool_timeout}s"
+    except Exception as exc:
+        return f"ERROR: {type(exc).__name__}: {exc}"
+
+
+class Agent:
+    def __init__(self) -> None:
+        self.native = True
+
+    async def run(self, session: Session, user_text: str) -> AsyncIterator[Event]:
+        session.touched = time.time()
+        messages: list[dict[str, Any]] = [
+            {"role": "system", "content": system_prompt()},
+            *session.history,
+            {"role": "user", "content": user_text},
+        ]
+        files: list[str] = []
+        final, last_obs = "", ""
+        empty_retries = bad_format = 0
+        try:
+            for _ in range(settings.max_steps):
+                fit(messages, settings.prompt_budget)
+                yield {"type": "status", "text": "thinking..."}
+                content, native_raw, streamed = "", [], 0
+                try:
+                    schemas = [t.schema() for t in TOOLS.values()] if self.native else None
+                    async for chunk in ollama.chat_stream(messages, schemas):
+                        msg = chunk.get("message") or {}
+                        native_raw.extend(msg.get("tool_calls") or [])
+                        piece = msg.get("content") or ""
+                        if piece:
+                            content += piece
+                            if not native_raw and _looks_like_text(content):
+                                yield {"type": "token", "text": content[streamed:]}
+                                streamed = len(content)
+                except OllamaError as exc:
+                    if self.native and "tool" in str(exc).lower():
+                        self.native = False
+                        continue
+                    raise
+
+                calls = [c for c in map(_native_call, native_raw) if c]
+                if not calls:
+                    calls = extract_tool_calls(content)
+                if not calls:
+                    text = content.strip()
+                    if not text and empty_retries < 1:
+                        empty_retries += 1
+                        messages.append({"role": "user", "content": "Your reply was empty. Answer the user now in plain text."})
+                        continue
+                    if ATTEMPT_RE.search(text) and bad_format < 2:
+                        bad_format += 1
+                        messages.append({"role": "assistant", "content": content})
+                        messages.append({"role": "user", "content": f"ERROR: unknown tool or malformed call. Available tools: {', '.join(TOOLS)}. Reply with valid JSON or plain text."})
+                        continue
+                    final = text or "I could not produce an answer."
+                    break
+
+                calls = calls[:3]
+                assistant: dict[str, Any] = {"role": "assistant", "content": content}
+                if native_raw:
+                    assistant["tool_calls"] = native_raw[:3]
+                messages.append(assistant)
+                for call in calls:
+                    tool = resolve_tool(call.name)
+                    if tool is None:
+                        obs = f"ERROR: unknown tool '{call.name}'. Available: {', '.join(TOOLS)}"
+                        name = call.name
+                    else:
+                        name = tool.name
+                        args, err = coerce_args(tool, call.arguments)
+                        yield {"type": "tool", "name": name, "label": tool.label, "args": _brief(args)}
+                        yield {"type": "status", "text": f"{tool.label}..."}
+                        obs = f"ERROR: {err}" if err else await _execute(tool, args)
+                    if obs.startswith("CONFIRMATION_REQUIRED:"):
+                        _, cid, desc = obs.split(":", 2)
+                        yield {"type": "confirm", "id": cid, "text": desc}
+                        obs = "Waiting for the user to approve this on their phone. Do not retry. Tell the user to tap Approve."
+                    files.extend(FILE_RE.findall(obs))
+                    obs = obs[: settings.tool_output_chars]
+                    last_obs = obs
+                    yield {"type": "result", "name": name, "ok": not obs.startswith("ERROR"), "text": obs[:300]}
+                    if native_raw:
+                        messages.append({"role": "tool", "tool_name": name, "content": obs})
+                    else:
+                        messages.append({"role": "user", "content": f"TOOL_RESULT {name}:\n{obs}\nContinue. If the task is complete, answer the user in plain text."})
+            else:
+                final = f"I hit the step limit. Last result:\n{last_obs[:600]}"
+
+            session.history += [{"role": "user", "content": user_text}, {"role": "assistant", "content": final}]
+            prune_history(session.history, settings.history_budget)
+            yield {"type": "final", "text": final, "files": list(dict.fromkeys(files))}
+        except OllamaError as exc:
+            yield {"type": "error", "text": str(exc)}
+        except Exception as exc:
+            yield {"type": "error", "text": f"{type(exc).__name__}: {exc}"}
