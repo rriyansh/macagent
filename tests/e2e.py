@@ -86,6 +86,29 @@ def main() -> int:
             msg = client.post("/api/confirm", headers=HEAD, json={"id": confirm["id"], "approve": True}).json()["message"]
             check("approved delete works", client.get("/api/file", headers=HEAD, params={"path": FILE}).status_code == 404, msg)
 
+        # CSV file creation and reading
+        CSV_FILE = f"e2e_{uuid.uuid4().hex[:6]}.csv"
+        ev = chat(client, f"Create a CSV file named {CSV_FILE} with headers Name,City and one row: Alice,Cupertino.")
+        got = client.get("/api/file", headers=HEAD, params={"path": CSV_FILE})
+        check("csv creation", used(ev, "write_file") and got.status_code == 200 and "Alice" in got.text and "Cupertino" in got.text, final(ev))
+        ev = chat(client, f"Read the CSV file {CSV_FILE}.")
+        check("csv read", used(ev, "read_file") and "Alice" in final(ev), final(ev))
+
+        # Folder summary
+        ev = chat(client, "Summarize the contents of my workspace folder.")
+        check("folder summary", used(ev, "summarize_folder") and len(final(ev)) > 10, final(ev))
+
+        # /api/command endpoint (Shortcuts/Siri compatible)
+        cmd = client.post("/api/command", headers=HEAD, json={"command": "What model are you running?", "session_id": SID})
+        check("command endpoint ok", cmd.status_code == 200 and "ok" in cmd.json() and len(cmd.json().get("output", "")) > 0, cmd.text)
+
+        # Clean up CSV
+        ev = chat(client, f"Delete the file {CSV_FILE}.")
+        confirm = next((e for e in ev if e["type"] == "confirm"), None)
+        if confirm:
+            client.post("/api/confirm", headers=HEAD, json={"id": confirm["id"], "approve": True})
+        check("csv deleted", client.get("/api/file", headers=HEAD, params={"path": CSV_FILE}).status_code == 404)
+
     print(f"\n{'ALL PASSED' if not failures else str(failures) + ' FAILED'}")
     return 1 if failures else 0
 
