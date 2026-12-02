@@ -17,6 +17,16 @@ _SYSTEM_DENY = (
     "/Applications", "/Volumes", "/cores", "/opt", "/dev",
 )
 
+# System-critical processes that must never be quit or forced by the agent.
+APP_QUIT_DENY = frozenset({
+    "loginwindow", "Dock", "Finder", "SystemUIServer", "WindowServer",
+    "kernel_task", "launchd", "spindump", "sysdiagnose",
+})
+
+
+def is_protected_app(name: str) -> bool:
+    return name.strip().lower() in {n.lower() for n in APP_QUIT_DENY}
+
 
 class ToolError(Exception):
     """Expected, model-readable failure."""

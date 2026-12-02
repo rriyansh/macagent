@@ -7,18 +7,13 @@ from pathlib import Path
 from typing import Any
 
 from ..config import settings
-from ..safety import ToolError
+from ..safety import ToolError, is_protected_app
 from .base import Tool, prop
 from .fs import rel
 
 Args = dict[str, Any]
 
 APP_DIRS = [Path("/Applications"), Path("/System/Applications"), Path.home() / "Applications"]
-
-QUIT_DENY = {
-    "loginwindow", "Dock", "Finder", "SystemUIServer", "WindowServer",
-    "kernel_task", "launchd", "spindump", "sysdiagnose",
-}
 
 SCRIPT_BLOCK = re.compile(
     r"\b(rm\s|rm -|shred|sudo|doas|mkfs|fdisk|diskutil|shutdown|reboot|halt|"
@@ -125,7 +120,7 @@ async def quit_app(a: Args) -> str:
     name = str(a["name"]).strip()
     if not name:
         raise ToolError("app name required")
-    if name.lower() in {d.lower() for d in QUIT_DENY}:
+    if is_protected_app(name):
         raise ToolError(f"refusing to quit system-critical process: {name}")
     source = f'tell application "{_escape_applescript(name)}" to quit'
     code, out, err = await _osascript(source)
