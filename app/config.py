@@ -71,7 +71,7 @@ def load() -> Settings:
         bind_host=_env("BIND_HOST", "127.0.0.1"),
         port=int(_env("PORT", "8765")),
         ollama_url=_env("OLLAMA_URL", "http://localhost:11434").rstrip("/"),
-        model=_env("OLLAMA_MODEL", "qwen2.5:3b"),
+        model=_env("OLLAMA_MODEL", "llama2:7b"),
         num_ctx=int(_env("NUM_CTX", "4096")),
         num_thread=int(_env("NUM_THREAD", "4")),
         num_predict=int(_env("NUM_PREDICT", "768")),
