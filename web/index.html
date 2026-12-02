@@ -1,1 +1,46 @@
 
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Mac Agent">
+<meta name="theme-color" content="#0b0d10">
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="stylesheet" href="/style.css">
+<title>Mac Agent</title>
+</head>
+<body>
+<div id="login" class="overlay hidden">
+  <form id="loginform" class="card">
+    <h2>Mac Agent</h2>
+    <input id="token" type="password" name="password" autocomplete="current-password" placeholder="Access token" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <button type="submit">Connect</button>
+    <p id="loginmsg"></p>
+  </form>
+</div>
+<header>
+  <span class="dot" id="dot"></span>
+  <h1>Mac Agent</h1>
+  <span id="status">idle</span>
+  <button id="newchat" type="button" aria-label="New chat">&#8634;</button>
+</header>
+<main id="log"></main>
+<div id="chips"></div>
+<form id="composer">
+  <textarea id="input" rows="1" placeholder="Message your Mac" enterkeyhint="send" autocomplete="off"></textarea>
+  <button id="send" type="submit" aria-label="Send">&#8593;</button>
+</form>
+<div id="modal" class="overlay hidden">
+  <div class="card wide">
+    <div id="modalbody"></div>
+    <div class="row"><button id="save" type="button">Save / Share</button><button id="close" type="button" class="ghost">Close</button></div>
+  </div>
+</div>
+<script src="/app.js"></script>
+</body>
+</html>
