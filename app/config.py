@@ -41,6 +41,7 @@ class Settings:
     shell_output_chars: int = 2000
     max_download_mb: int = 150
     max_sessions: int = 16
+    app_control: bool = True
 
     @property
     def downloads(self) -> Path:
@@ -81,6 +82,7 @@ def load() -> Settings:
         brave_path=_path(_env("BRAVE_PATH", "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser")),
         brave_profile=_path(_env("BRAVE_PROFILE", "~/.macagent-brave-profile")),
         brave_headless=_env("BRAVE_HEADLESS", "true").lower() in {"1", "true", "yes"},
+        app_control=_env("APP_CONTROL", "true").lower() in {"1", "true", "yes"},
     )
 
 

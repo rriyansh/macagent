@@ -236,19 +236,26 @@ async def screenshot_app(a: Args) -> str:
     _, err = await proc.communicate()
     if proc.returncode != 0:
         raise ToolError(f"screenshot failed: {err.decode(errors='replace').strip()}")
-    from .fs import rel
     return f"Saved screenshot [file: {rel(target)}]"
 
 
+def _guarded(run):
+    async def wrapper(args: Args) -> str:
+        if not settings.app_control:
+            raise ToolError("universal app control is disabled (set APP_CONTROL=true in .env)")
+        return await run(args)
+    return wrapper
+
+
 TOOLS = [
-    Tool("list_apps", "discover installed macOS applications (.app bundles)", {"query": prop("string", "optional name filter")}, (), "discovering apps", list_apps),
-    Tool("launch_app", "launch an installed macOS application by name", {"name": prop("string", "application name")}, ("name",), "launching app", launch_app),
-    Tool("focus_app", "bring an application to the foreground", {"name": prop("string", "application name")}, ("name",), "focusing app", focus_app),
-    Tool("quit_app", "quit an application (system-critical processes are protected)", {"name": prop("string", "application name")}, ("name",), "quitting app", quit_app),
-    Tool("run_applescript", "run an AppleScript (destructive commands blocked)", {"script": prop("string", "AppleScript source")}, ("script",), "running AppleScript", run_applescript),
-    Tool("type_text", "type text into the focused application", {"text": prop("string", "text to type"), "app": prop("string", "optional app to focus first")}, ("text",), "typing text", type_text),
-    Tool("hotkey", "press a keyboard shortcut (e.g. cmd+space)", {"keys": prop("string", "keys like cmd, space, c")}, ("keys",), "pressing hotkey", hotkey),
-    Tool("click_menu", "click a menu bar item via System Events UI scripting", {"app": prop("string", "application name"), "menubar": prop("string", "menu bar title e.g. File"), "menu": prop("string", "menu name"), "item": prop("string", "menu item")}, ("app", "menubar", "menu", "item"), "clicking menu", click_menu),
-    Tool("get_windows", "list open windows of an application", {"app": prop("string", "application name")}, ("app",), "listing windows", get_windows),
-    Tool("screenshot_app", "screenshot the screen (optionally focus an app first)", {"app": prop("string", "optional app to focus")}, (), "screenshotting", screenshot_app),
+    Tool("list_apps", "discover installed macOS applications (.app bundles)", {"query": prop("string", "optional name filter")}, (), "discovering apps", _guarded(list_apps)),
+    Tool("launch_app", "launch an installed macOS application by name", {"name": prop("string", "application name")}, ("name",), "launching app", _guarded(launch_app)),
+    Tool("focus_app", "bring an application to the foreground", {"name": prop("string", "application name")}, ("name",), "focusing app", _guarded(focus_app)),
+    Tool("quit_app", "quit an application (system-critical processes are protected)", {"name": prop("string", "application name")}, ("name",), "quitting app", _guarded(quit_app)),
+    Tool("run_applescript", "run an AppleScript (destructive commands blocked)", {"script": prop("string", "AppleScript source")}, ("script",), "running AppleScript", _guarded(run_applescript)),
+    Tool("type_text", "type text into the focused application", {"text": prop("string", "text to type"), "app": prop("string", "optional app to focus first")}, ("text",), "typing text", _guarded(type_text)),
+    Tool("hotkey", "press a keyboard shortcut (e.g. cmd+space)", {"keys": prop("string", "keys like cmd, space, c")}, ("keys",), "pressing hotkey", _guarded(hotkey)),
+    Tool("click_menu", "click a menu bar item via System Events UI scripting", {"app": prop("string", "application name"), "menubar": prop("string", "menu bar title e.g. File"), "menu": prop("string", "menu name"), "item": prop("string", "menu item")}, ("app", "menubar", "menu", "item"), "clicking menu", _guarded(click_menu)),
+    Tool("get_windows", "list open windows of an application", {"app": prop("string", "application name")}, ("app",), "listing windows", _guarded(get_windows)),
+    Tool("screenshot_app", "screenshot the screen (optionally focus an app first)", {"app": prop("string", "optional app to focus")}, (), "screenshotting", _guarded(screenshot_app)),
 ]
