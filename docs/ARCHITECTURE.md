@@ -13,16 +13,17 @@
    |-- /api/chat (SSE)  -->  Agent (ReAct loop, 1 task at a time)
    |                           |-- dual-mode parser (native tools + JSON fallback)
    |                           |-- rolling memory + context pruning
-   |                           `-- Ollama http://localhost:11434 (qwen2.5:3b, CPU)
+   |                           `-- Ollama http://localhost:11434 (llama2:7b, CPU)
+   |-- /api/command      -->  Shortcuts/Siri compatible command endpoint (non-streaming)
    |-- /api/confirm      -->  approval queue (deletes)
    `-- /api/file         -->  sandboxed download/preview
-                                Tools
-                                |-- fs: workspace-write, read-roots-read
-                                |-- shell: zsh, blocklist, timeout, nice
-                                |-- browser: Playwright -> Brave (dedicated persistent profile)
-                                `-- macapps: list/launch/focus/quit/type/hotkey/menu/windows/screenshot
-                                               over ALL installed .app bundles via osascript/System Events/
-                                               open -a (system-critical processes are protected)
+                                 Tools
+                                 |-- fs: workspace-write, read-roots-read, CSV support, folder summary
+                                 |-- shell: zsh, blocklist, timeout, nice
+                                 |-- browser: Playwright -> Brave (dedicated persistent profile)
+                                 `-- macapps: list/launch/focus/quit/type/hotkey/menu/windows/screenshot
+                                                over ALL installed .app bundles via osascript/System Events/
+                                                open -a (system-critical processes are protected)
    caffeinate -ims wraps the server; Ollama keeps one model resident for 10 min.
    ./run.sh test starts uvicorn, polls /api/health until ready, runs e2e, then shuts the server down.
 ```
@@ -31,7 +32,7 @@
 
 | Setting | Value | Why |
 |---|---|---|
-| Model | `qwen2.5:3b` (Q4_K_M, ~1.9 GB) | Best tool-calling accuracy in the 3B class; fits RAM easily; ~5-10 tokens/s on this CPU |
+| Model | `llama2:7b` (Q4_K_M, ~3.8 GB) | Default local model; 7B parameter class; fits 16GB RAM; ~3-5 tokens/s on 2019 Intel i7 CPU |
 | `num_ctx` | 4096 | KV-cache and prompt-eval cost grow with context; 4k is enough for tool loops |
 | `num_thread` | 4 | Leaves cores for macOS and Brave, keeps fans/thermals sane (6-core i7: raise to 6 only if cool) |
 | `num_predict` | 768 | Caps runaway generations |
@@ -41,7 +42,7 @@
 
 Additional thermal governance: one agent run at a time (global lock), shell commands run under `nice -n 10`, Brave closes after 5 idle minutes, history pruned to about half the prompt budget, tool output capped (2500 chars).
 
-`llama3.2:3b` also works: set `OLLAMA_MODEL`. Any model that rejects `tools` is detected and the agent switches to text-JSON mode automatically.
+`llama3.2:3b` and `qwen2.5:3b` also work: set `OLLAMA_MODEL`. Any model that rejects `tools` is detected and the agent switches to text-JSON mode automatically.
 
 ## Agent engine
 
