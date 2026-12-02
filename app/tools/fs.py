@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import csv
+import io
 import os
 from pathlib import Path
 from typing import Any
@@ -71,6 +73,16 @@ def _extract(path: Path, limit: int) -> str:
         if not out:
             raise ToolError("PDF has no extractable text (scanned?)")
         return out[:limit]
+    if path.suffix.lower() == ".csv":
+        rows: list[str] = []
+        with path.open("r", encoding="utf-8", errors="replace", newline="") as f:
+            reader = csv.reader(f)
+            for i, row in enumerate(reader):
+                if i >= 200:
+                    rows.append(f"... truncated at {i} rows")
+                    break
+                rows.append(" | ".join(row))
+        return "\n".join(rows)[:limit]
     with path.open("rb") as f:
         raw = f.read(MAX_READ_BYTES)
     if b"\x00" in raw[:4096]:
@@ -138,6 +150,20 @@ async def summarize_file(a: Args) -> str:
     return f"Summary of {rel(p)}{note}:\n{merged}"
 
 
+async def summarize_folder(a: Args) -> str:
+    p = resolve_safe(a.get("path") or ".")
+    if not p.is_dir():
+        raise ToolError(f"not a directory: {rel(p)}")
+    depth = max(1, min(int(a.get("depth") or 2), 4))
+    tree = await asyncio.to_thread(_tree, p, depth)
+    focus = (a.get("focus") or "").strip()
+    system = "Summarize the contents of this folder structure faithfully in at most 6 short bullet points. Describe what kinds of files and subfolders are present. Do not invent file contents."
+    if focus:
+        system += f" Focus on: {focus}."
+    summary = await ollama.complete(tree, system, 300)
+    return f"Folder summary of {rel(p)}:\n{summary}\n\n{tree}"
+
+
 async def make_dir(a: Args) -> str:
     p = resolve_safe(a["path"], write=True)
     await asyncio.to_thread(p.mkdir, parents=True, exist_ok=True)
@@ -194,6 +220,7 @@ TOOLS = [
     Tool("search_files", "find files by name part and/or extension", {"query": prop("string", "name contains"), "ext": prop("string", "extension e.g. pdf"), "path": prop("string", "folder to search")}, (), "searching files", search_files),
     Tool("read_file", "read a text/PDF/markdown/code file", {"path": prop("string", "file path"), "max_chars": prop("integer", "limit")}, ("path",), "reading file", read_file),
     Tool("summarize_file", "summarize a text/PDF file", {"path": prop("string", "file path"), "focus": prop("string", "optional focus")}, ("path",), "summarizing", summarize_file),
+    Tool("summarize_folder", "summarize the contents of a folder (tree + LLM summary)", {"path": prop("string", "folder path, default workspace"), "depth": prop("integer", "1-4"), "focus": prop("string", "optional focus")}, (), "summarizing folder", summarize_folder),
     Tool("make_dir", "create a folder in the workspace", {"path": prop("string", "folder path")}, ("path",), "creating folder", make_dir),
     Tool("write_file", "create/overwrite or append to a workspace file", {"path": prop("string", "file path"), "content": prop("string", "text"), "append": prop("boolean", "append instead of overwrite")}, ("path", "content"), "writing file", write_file),
     Tool("move_path", "move or rename inside the workspace", {"src": prop("string", "source"), "dst": prop("string", "destination")}, ("src", "dst"), "moving", move_path),
