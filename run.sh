@@ -9,39 +9,71 @@ cfg() { grep -E "^$1=" .env | tail -1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$/
 PORT="$(cfg PORT)"; PORT="${PORT:-8765}"
 MODEL="$(cfg OLLAMA_MODEL)"; MODEL="${MODEL:-qwen2.5:3b}"
 OLLAMA_URL="$(cfg OLLAMA_URL)"; OLLAMA_URL="${OLLAMA_URL:-http://localhost:11434}"
-BIND_HOST="$(cfg BIND_HOST)"; BIND_HOST="${BIND_HOST:-127.0.0.1}"
 mkdir -p logs
 # shellcheck disable=SC1091
 source .venv/bin/activate
 
-case "${1:-}" in
-  login) exec python -m app.brave_login ;;
-  test) exec python tests/e2e.py ;;
-esac
-
-if ! curl -sf "$OLLAMA_URL/api/tags" >/dev/null; then
+# --- Ollama lifecycle: start if needed, wait, ensure the model is present ---
+if ! curl -sf "$OLLAMA_URL/api/tags" >/dev/null 2>&1; then
   echo "Starting Ollama..."
   OLLAMA_NUM_PARALLEL=1 OLLAMA_MAX_LOADED_MODELS=1 nohup ollama serve >logs/ollama.log 2>&1 &
-  for _ in $(seq 1 40); do curl -sf "$OLLAMA_URL/api/tags" >/dev/null && break; sleep 1; done
+  for _ in $(seq 1 40); do curl -sf "$OLLAMA_URL/api/tags" >/dev/null 2>&1 && break; sleep 1; done
 fi
-curl -sf "$OLLAMA_URL/api/tags" >/dev/null || { echo "Ollama did not start; see logs/ollama.log" >&2; exit 1; }
+curl -sf "$OLLAMA_URL/api/tags" >/dev/null 2>&1 || { echo "Ollama did not start; see logs/ollama.log" >&2; exit 1; }
 ollama list | awk 'NR>1{print $1}' | grep -qx "$MODEL" || ollama pull "$MODEL"
 
+# --- Tailscale: remote access via tailscale serve; loopback stays 127.0.0.1 ---
+BIND_HOST="127.0.0.1"
 TS_URL=""
-if command -v tailscale >/dev/null && tailscale status >/dev/null 2>&1; then
+if command -v tailscale >/dev/null 2>&1 && tailscale status >/dev/null 2>&1; then
   if tailscale serve --bg "$PORT" >/dev/null 2>&1; then
     BIND_HOST="127.0.0.1"
-    TS_URL="https://$(tailscale status --json | python -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))')"
+    TS_URL="https://$(tailscale status --json | python -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))' 2>/dev/null)"
     trap 'tailscale serve reset >/dev/null 2>&1 || true' EXIT
   else
     TS_IP="$(tailscale ip -4 | head -1)"
-    BIND_HOST="$TS_IP"
-    TS_URL="http://$TS_IP:$PORT"
-    echo "tailscale serve unavailable (enable HTTPS certificates in the admin console); using plain HTTP over the tailnet." >&2
+    BIND_HOST="${TS_IP:-127.0.0.1}"
+    TS_URL="http://${BIND_HOST}:$PORT"
+    echo "tailscale serve unavailable; using plain HTTP over the tailnet at $TS_URL." >&2
   fi
 else
-  echo "Tailscale is not running: server stays on 127.0.0.1 (no remote access)." >&2
+  echo "Tailscale is not running: local access only (127.0.0.1)." >&2
 fi
 
+HEALTH_URL="http://127.0.0.1:$PORT/api/health"
 echo "Mac Agent | model=$MODEL | local=http://127.0.0.1:$PORT | remote=${TS_URL:-none}"
-caffeinate -ims python -m uvicorn app.main:app --host "$BIND_HOST" --port "$PORT" --log-level warning
+
+case "${1:-}" in
+  login)
+    exec python -m app.brave_login
+    ;;
+  test)
+    # Start the API server in the background, wait until /api/health answers,
+    # run the e2e suite, then shut the server down gracefully. The server must be
+    # bound before tests run: previously ./run.sh test exec'd into e2e.py without
+    # starting uvicorn, causing httpx.ConnectError: Connection refused.
+    caffeinate -ims python -m uvicorn app.main:app --host 127.0.0.1 --port "$PORT" --log-level warning >logs/server.log 2>&1 &
+    SERVER_PID=$!
+    trap 'kill "$SERVER_PID" 2>/dev/null || true; wait "$SERVER_PID" 2>/dev/null || true; tailscale serve reset >/dev/null 2>&1 || true' EXIT
+    # Health-check polling so tests never hit a cold port.
+    for _ in $(seq 1 60); do
+      curl -sf "$HEALTH_URL" >/dev/null 2>&1 && break
+      if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+        echo "Server exited before becoming healthy; see logs/server.log" >&2
+        cat logs/server.log >&2 2>/dev/null || true
+        exit 1
+      fi
+      sleep 1
+    done
+    curl -sf "$HEALTH_URL" >/dev/null 2>&1 || { echo "Server did not become healthy; see logs/server.log" >&2; cat logs/server.log >&2 2>/dev/null || true; exit 1; }
+    echo "Server healthy on $HEALTH_URL"
+    set +e
+    python tests/e2e.py
+    STATUS=$?
+    set -e
+    exit $STATUS
+    ;;
+  *)
+    exec caffeinate -ims python -m uvicorn app.main:app --host "$BIND_HOST" --port "$PORT" --log-level warning
+    ;;
+esac
