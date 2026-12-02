@@ -11,7 +11,7 @@ Design details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 ```bash
 git clone <your-repo-url> macagent && cd macagent
 python3 make_icons.py   # creates the PWA icons
-./setup.sh              # Homebrew deps, venv, .env with a random token, pulls qwen2.5:3b
+./setup.sh              # Homebrew deps, venv, .env with a random token, pulls llama2:7b
 ```
 
 ## Required macOS permissions
@@ -74,6 +74,19 @@ Run `./run.sh` once in Terminal first and approve any macOS prompts for Document
 2. Share > Add to Home Screen.
 3. Use the keyboard mic for dictation. Tool steps stream live; file results appear as tap-to-preview chips with Save/Share.
 
+### iPhone — Apple Shortcuts & Siri
+
+The `/api/command` endpoint accepts a plain text command and returns the agent's output, making it compatible with iPhone Apple Shortcuts and Siri:
+
+```
+POST /api/command
+Headers: Authorization: Bearer <APP_TOKEN>
+Body: {"command": "What is the weather in Cupertino?", "session_id": "shortcuts-session"}
+Response: {"ok": true, "output": "..."}
+```
+
+In Shortcuts, use "Get Contents of URL" with the POST method, your Bearer token, and a JSON body. The `output` field contains the agent's response.
+
 ### Multi-app control from the iPhone
 
 Ask the agent (by voice or text) to control any installed app, e.g.:
@@ -94,7 +107,7 @@ System-critical processes are protected and cannot be quit. Destructive AppleScr
 | Key | Default | Notes |
 |---|---|---|
 | `APP_TOKEN` | generated | 12+ chars required |
-| `OLLAMA_MODEL` | `qwen2.5:3b` | or `llama3.2:3b` |
+| `OLLAMA_MODEL` | `llama2:7b` | or `llama3.2:3b`, `qwen2.5:3b` |
 | `NUM_THREAD` / `NUM_CTX` | 4 / 4096 | lower threads if the fans spin up |
 | `WORKSPACE` | `~/AgentWorkspace` | the only writable area |
 | `READ_ROOTS` | Documents, Desktop, Downloads | read-only extras |
