@@ -85,6 +85,11 @@ class ConfirmIn(BaseModel):
     approve: bool
 
 
+class CommandIn(BaseModel):
+    command: str = Field(min_length=1, max_length=4000)
+    session_id: str = Field(min_length=1, max_length=64)
+
+
 @app.get("/api/health")
 async def health() -> dict[str, bool]:
     return {"ok": True}
@@ -110,6 +115,20 @@ async def chat(body: ChatIn) -> StreamingResponse:
     return StreamingResponse(
         stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
     )
+
+
+@app.post("/api/command", dependencies=[Depends(require_auth)])
+async def command(body: CommandIn) -> dict[str, object]:
+    session = sessions.get(body.session_id)
+    final_text = ""
+    try:
+        async with run_lock:
+            async for event in agent.run(session, body.command):
+                if event.get("type") == "final":
+                    final_text = event.get("text", "")
+    except Exception as exc:
+        return {"ok": False, "error": f"{type(exc).__name__}: {exc}", "output": final_text}
+    return {"ok": True, "output": final_text or "Command executed with no text output."}
 
 
 @app.post("/api/reset", dependencies=[Depends(require_auth)])
