@@ -1,1 +1,87 @@
+from __future__ import annotations
 
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+ROOT = Path(__file__).resolve().parent.parent
+load_dotenv(ROOT / ".env")
+
+
+def _env(name: str, default: str) -> str:
+    return os.getenv(name, default).strip().strip('"')
+
+
+def _path(value: str) -> Path:
+    return Path(os.path.expanduser(value.strip().strip('"'))).resolve()
+
+
+@dataclass(frozen=True)
+class Settings:
+    token: str
+    bind_host: str
+    port: int
+    ollama_url: str
+    model: str
+    num_ctx: int
+    num_thread: int
+    num_predict: int
+    keep_alive: str
+    max_steps: int
+    workspace: Path
+    read_roots: tuple[Path, ...]
+    brave_path: Path
+    brave_profile: Path
+    brave_headless: bool
+    tool_timeout: int = 120
+    shell_timeout: int = 60
+    tool_output_chars: int = 2500
+    shell_output_chars: int = 2000
+    max_download_mb: int = 150
+    max_sessions: int = 16
+
+    @property
+    def downloads(self) -> Path:
+        return self.workspace / "downloads"
+
+    @property
+    def screenshots(self) -> Path:
+        return self.workspace / "screenshots"
+
+    @property
+    def prompt_budget(self) -> int:
+        return max(1024, self.num_ctx - self.num_predict - 900)
+
+    @property
+    def history_budget(self) -> int:
+        return self.prompt_budget // 2
+
+
+def load() -> Settings:
+    workspace = _path(_env("WORKSPACE", "~/AgentWorkspace"))
+    workspace.mkdir(parents=True, exist_ok=True)
+    roots = tuple(
+        _path(r) for r in _env("READ_ROOTS", "~/Documents,~/Desktop,~/Downloads").split(",") if r.strip()
+    )
+    return Settings(
+        token=_env("APP_TOKEN", ""),
+        bind_host=_env("BIND_HOST", "127.0.0.1"),
+        port=int(_env("PORT", "8765")),
+        ollama_url=_env("OLLAMA_URL", "http://localhost:11434").rstrip("/"),
+        model=_env("OLLAMA_MODEL", "qwen2.5:3b"),
+        num_ctx=int(_env("NUM_CTX", "4096")),
+        num_thread=int(_env("NUM_THREAD", "4")),
+        num_predict=int(_env("NUM_PREDICT", "768")),
+        keep_alive=_env("KEEP_ALIVE", "10m"),
+        max_steps=int(_env("MAX_STEPS", "8")),
+        workspace=workspace,
+        read_roots=roots,
+        brave_path=_path(_env("BRAVE_PATH", "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser")),
+        brave_profile=_path(_env("BRAVE_PROFILE", "~/.macagent-brave-profile")),
+        brave_headless=_env("BRAVE_HEADLESS", "true").lower() in {"1", "true", "yes"},
+    )
+
+
+settings = load()
