@@ -275,7 +275,7 @@ class Agent:
                 content, native_raw, streamed = "", [], 0
                 try:
                     schemas = [t.schema() for t in TOOLS.values()] if self.native else None
-                    async for chunk in ollama.chat_stream(messages, schemas):
+                    async for chunk in ollama.route_and_stream(messages, user_text, schemas):
                         msg = chunk.get("message") or {}
                         native_raw.extend(msg.get("tool_calls") or [])
                         piece = msg.get("content") or ""
