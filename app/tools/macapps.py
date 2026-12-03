@@ -762,6 +762,45 @@ async def focus_mode_set(a: Args) -> str:
     return f"Focus mode {state}"
 
 
+async def media_play_pause(a: Args) -> str:
+    """Play/pause current media."""
+    source = 'tell application "System Events" to key code 163'
+    code, out, err = await _osascript(source)
+    if code != 0:
+        raise ToolError(f"failed to play/pause: {err.strip() or out.strip()}")
+    return "Play/pause toggled"
+
+
+async def media_next(a: Args) -> str:
+    """Skip to next track."""
+    source = 'tell application "System Events" to key code 164'
+    code, out, err = await _osascript(source)
+    if code != 0:
+        raise ToolError(f"failed to next track: {err.strip() or out.strip()}")
+    return "Next track"
+
+
+async def media_previous(a: Args) -> str:
+    """Go to previous track."""
+    source = 'tell application "System Events" to key code 165'
+    code, out, err = await _osascript(source)
+    if code != 0:
+        raise ToolError(f"failed to previous track: {err.strip() or out.strip()}")
+    return "Previous track"
+
+
+async def media_now_playing(a: Args) -> str:
+    """Get currently playing track and app."""
+    source = 'tell application "System Events" to name of every process whose name is "Music" or name is "Spotify"'
+    code, out, err = await _osascript(source)
+    if code != 0:
+        raise ToolError(f"failed to get now playing: {err.strip() or out.strip()}")
+    apps = [n.strip() for n in out.strip().split(",") if n.strip()]
+    if not apps:
+        return "No media app currently playing"
+    return f"Media app(s) running: {', '.join(apps)}"
+
+
 def _guarded(run):
     async def wrapper(args: Args) -> str:
         if not settings.app_control:
@@ -800,4 +839,8 @@ TOOLS = [
     Tool("brightness_set", "set display brightness (0-100)", {"level": prop("integer", "brightness level 0-100")}, ("level",), "setting brightness", brightness_set),
     Tool("dark_mode_toggle", "toggle dark mode on/off", {}, (), "toggling dark mode", dark_mode_toggle),
     Tool("focus_mode_set", "set Do Not Disturb / Focus mode on or off", {"on": prop("boolean", "true or false")}, ("on",), "setting focus mode", focus_mode_set),
+    Tool("media_play_pause", "play/pause current media", {}, (), "media play/pause", media_play_pause),
+    Tool("media_next", "skip to next track", {}, (), "media next", media_next),
+    Tool("media_previous", "go to previous track", {}, (), "media previous", media_previous),
+    Tool("media_now_playing", "get currently playing track and app", {}, (), "media now playing", media_now_playing),
 ]
