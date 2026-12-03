@@ -7,7 +7,7 @@ export PATH="/usr/local/bin:/opt/homebrew/bin:/Applications/Tailscale.app/Conten
 
 cfg() { grep -E "^$1=" .env | tail -1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//' || true; }
 PORT="$(cfg PORT)"; PORT="${PORT:-8765}"
-MODEL="$(cfg OLLAMA_MODEL)"; MODEL="${MODEL:-llama2:7b}"
+MODEL="$(cfg OLLAMA_MODEL)"; MODEL="${MODEL:-llama3.2:3b}"
 OLLAMA_URL="$(cfg OLLAMA_URL)"; OLLAMA_URL="${OLLAMA_URL:-http://localhost:11434}"
 mkdir -p logs
 # shellcheck disable=SC1091
