@@ -575,6 +575,91 @@ async def system_info(a: Args) -> str:
     return "\n".join(parts)
 
 
+CLIPBOARD_HISTORY_PATH = Path.home() / ".macagent" / "clipboard_history.json"
+CLIPBOARD_HISTORY_MAX = 10
+
+
+def _load_clipboard_history() -> list[str]:
+    try:
+        if CLIPBOARD_HISTORY_PATH.is_file():
+            data = json.loads(CLIPBOARD_HISTORY_PATH.read_text(encoding="utf-8"))
+            if isinstance(data, list):
+                return data
+    except Exception:
+        pass
+    return []
+
+
+def _save_clipboard_history(history: list[str]) -> None:
+    try:
+        CLIPBOARD_HISTORY_PATH.parent.mkdir(parents=True, exist_ok=True)
+        CLIPBOARD_HISTORY_PATH.write_text(json.dumps(history[-CLIPBOARD_HISTORY_MAX:], indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+
+async def clipboard_read(a: Args) -> str:
+    """Read current clipboard text via pbpaste."""
+    code, out, err = await _run(["pbpaste"], timeout=10)
+    if code != 0:
+        raise ToolError(f"failed to read clipboard: {err.strip() or out.strip()}")
+    text = out.strip()
+    if text:
+        history = _load_clipboard_history()
+        if text not in history:
+            history.append(text)
+            _save_clipboard_history(history)
+    return text or "(clipboard is empty)"
+
+
+async def clipboard_write(a: Args) -> str:
+    """Write text to clipboard via pbcopy."""
+    text = str(a.get("text", ""))
+    if not text:
+        raise ToolError("text required")
+    proc = await asyncio.create_subprocess_exec(
+        "pbcopy",
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    try:
+        _, err = await asyncio.wait_for(proc.communicate(text.encode("utf-8")), 10)
+    except asyncio.TimeoutError:
+        try:
+            proc.kill()
+        except ProcessLookupError:
+            pass
+        await proc.wait()
+        raise ToolError("clipboard write timed out")
+    if proc.returncode != 0:
+        raise ToolError(f"failed to write clipboard: {err.decode(errors='replace').strip()}")
+    history = _load_clipboard_history()
+    if text not in history:
+        history.append(text)
+        _save_clipboard_history(history)
+    return f"Copied {len(text)} chars to clipboard"
+
+
+async def clipboard_history_list(a: Args) -> str:
+    """Return last 10 clipboard entries."""
+    history = _load_clipboard_history()
+    if not history:
+        return "clipboard history is empty"
+    lines = [f"{i + 1}. {h[:100]}" for i, h in enumerate(history[-CLIPBOARD_HISTORY_MAX:])]
+    return "\n".join(lines)
+
+
+async def clipboard_history_clear(a: Args) -> str:
+    """Clear stored clipboard history."""
+    try:
+        if CLIPBOARD_HISTORY_PATH.is_file():
+            CLIPBOARD_HISTORY_PATH.unlink()
+    except Exception:
+        pass
+    return "clipboard history cleared"
+
+
 def _guarded(run):
     async def wrapper(args: Args) -> str:
         if not settings.app_control:
@@ -601,4 +686,8 @@ TOOLS = [
     Tool("battery_status", "get current battery percentage and charging state", {}, (), "checking battery", _guarded(battery_status)),
     Tool("system_info", "get macOS system information (version, model, processor, memory)", {}, (), "getting system info", _guarded(system_info)),
     Tool("refresh_apps", "force refresh the app discovery cache from disk", {}, (), "refreshing app cache", _guarded(refresh_apps)),
+    Tool("clipboard_read", "read current clipboard text via pbpaste", {}, (), "reading clipboard", clipboard_read),
+    Tool("clipboard_write", "write text to clipboard via pbcopy", {"text": prop("string", "text to copy")}, ("text",), "writing clipboard", clipboard_write),
+    Tool("clipboard_history_list", "return last 10 clipboard entries", {}, (), "listing clipboard history", clipboard_history_list),
+    Tool("clipboard_history_clear", "clear stored clipboard history", {}, (), "clearing clipboard history", clipboard_history_clear),
 ]
