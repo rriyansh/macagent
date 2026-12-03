@@ -11,7 +11,7 @@ from app.config import settings
 def _scripted(responses):
     it = iter(responses)
 
-    async def fake(messages, tools=None):
+    async def fake(messages, tools=None, model=None):
         r = next(it)
         yield {"message": {"content": r.get("content", ""), "tool_calls": r.get("tool_calls", [])}}
 
