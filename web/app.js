@@ -1,7 +1,7 @@
 (() => {
   const $ = (s) => document.querySelector(s);
   const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36));
-  const S = { token: localStorage.getItem('token') || '', sid: localStorage.getItem('sid') || uid(), busy: false, history: [] };
+  const S = { token: localStorage.getItem('token') || '', sid: localStorage.getItem('sid') || uid(), busy: false, history: [], mic: false, recognition: null };
   localStorage.setItem('sid', S.sid);
 
   const esc = (t) => t.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
@@ -179,6 +179,51 @@
     }
   }
 
+  // Voice input via Web Speech API (Safari dictation fallback)
+  function initVoice() {
+    const mic = $('#mic');
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      mic.style.display = 'none';
+      return;
+    }
+    S.recognition = new SpeechRecognition();
+    S.recognition.continuous = false;
+    S.recognition.interimResults = false;
+    S.recognition.lang = 'en-US';
+    S.recognition.onresult = (event) => {
+      const transcript = event.results[0][0].transcript;
+      $('#input').value = transcript;
+      mic.classList.remove('listening');
+      S.mic = false;
+      send(transcript);
+    };
+    S.recognition.onerror = () => {
+      mic.classList.remove('listening');
+      S.mic = false;
+    };
+    S.recognition.onend = () => {
+      mic.classList.remove('listening');
+      S.mic = false;
+    };
+    mic.onclick = () => {
+      if (S.mic) {
+        S.recognition.stop();
+        mic.classList.remove('listening');
+        S.mic = false;
+      } else {
+        try {
+          S.recognition.start();
+          mic.classList.add('listening');
+          S.mic = true;
+        } catch (e) {
+          mic.classList.remove('listening');
+          S.mic = false;
+        }
+      }
+    };
+  }
+
   const quickChips = [
     ['\u26A1 Battery', 'What is my battery percentage?', true],
     ['\uD83D\uDD0A Volume', 'Set volume to 50', false],
@@ -208,8 +253,9 @@
     S.sid = uid(); localStorage.setItem('sid', S.sid); log.replaceChildren(); bubble('note', 'New conversation');
   };
 
-  bubble('note', 'Tip: tap the mic on the iOS keyboard to dictate.');
+  bubble('note', 'Tip: tap the mic on the iOS keyboard to dictate, or use the voice button below.');
   connect();
+  initVoice();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
   try { const h = JSON.parse(localStorage.getItem('history') || '[]'); S.history = h; renderHistory(); } catch (_) { /* ignore */ }
 })();
