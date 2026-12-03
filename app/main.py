@@ -4,6 +4,7 @@ import asyncio
 import heapq
 import hmac
 import json
+import shutil
 import time
 from contextlib import asynccontextmanager
 from typing import AsyncIterator, Any
@@ -63,6 +64,42 @@ class PriorityRequestQueue:
 
 
 request_queue = PriorityRequestQueue(run_lock)
+
+
+# --- Rate limiting ---
+_TOOL_CALLS: dict[str, list[float]] = {}
+_GLOBAL_CALLS: list[float] = {}
+TOOL_RATE_LIMIT = 30  # per tool per minute
+GLOBAL_RATE_LIMIT = 100  # global per minute
+
+
+def _rate_limit(ip: str, tool: str | None = None) -> bool:
+    now = time.time()
+    minute_ago = now - 60
+    if tool:
+        calls = _TOOL_CALLS.get(f"{ip}:{tool}", [])
+        calls = [t for t in calls if t > minute_ago]
+        if len(calls) >= TOOL_RATE_LIMIT:
+            _TOOL_CALLS[f"{ip}:{tool}"] = calls
+            return False
+        calls.append(now)
+        _TOOL_CALLS[f"{ip}:{tool}"] = calls
+    calls = [t for t in _GLOBAL_CALLS if t > minute_ago]
+    if len(calls) >= GLOBAL_RATE_LIMIT:
+        _GLOBAL_CALLS[:] = calls
+        return False
+    calls.append(now)
+    _GLOBAL_CALLS[:] = calls
+    return True
+
+
+@app.middleware("http")
+async def _rate_limit_middleware(request: Request, call_next):
+    ip = request.client.host if request.client else "unknown"
+    if not _rate_limit(ip):
+        from fastapi.responses import JSONResponse
+        return JSONResponse({"error": "rate limited"}, status_code=429, headers={"Retry-After": "60"})
+    return await call_next(request)
 
 
 async def _reaper() -> None:
@@ -133,6 +170,34 @@ class CommandIn(BaseModel):
 @app.get("/api/health")
 async def health() -> dict[str, bool]:
     return {"ok": True}
+
+
+@app.get("/api/health/ready")
+async def health_ready() -> dict[str, object]:
+    checks = {}
+    # Ollama reachable
+    try:
+        ok = await ollama.model_ready(settings.ollama_fast_model)
+        checks["ollama"] = ok
+    except Exception:
+        checks["ollama"] = False
+    # Disk space > 500MB
+    try:
+        st = shutil.disk_usage(settings.workspace)
+        free_mb = st.free // (1024 * 1024)
+        checks["disk_space_mb"] = free_mb
+        checks["disk_ok"] = free_mb > 500
+    except Exception:
+        checks["disk_ok"] = False
+    # Audit log writable
+    try:
+        from .safety import AUDIT_LOG_DIR
+        AUDIT_LOG_DIR.mkdir(parents=True, exist_ok=True)
+        checks["audit_log_writable"] = True
+    except Exception:
+        checks["audit_log_writable"] = False
+    all_ok = all(v for k, v in checks.items() if isinstance(v, bool))
+    return {"status": "ready" if all_ok else "degraded", "checks": checks}
 
 
 @app.get("/api/ping", dependencies=[Depends(require_auth)])

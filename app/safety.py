@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import secrets
 import shutil
@@ -26,6 +27,59 @@ APP_QUIT_DENY = frozenset({
 
 def is_protected_app(name: str) -> bool:
     return name.strip().lower() in {n.lower() for n in APP_QUIT_DENY}
+
+
+# --- Audit log ---
+AUDIT_LOG_DIR = Path.home() / ".macagent"
+AUDIT_LOG_PATH = AUDIT_LOG_DIR / "audit.log"
+AUDIT_LOG_MAX_MB = 10
+
+
+def _audit_rotate() -> None:
+    try:
+        if AUDIT_LOG_PATH.is_file() and AUDIT_LOG_PATH.stat().st_size > AUDIT_LOG_MAX_MB * 1024 * 1024:
+            AUDIT_LOG_PATH.rename(AUDIT_LOG_DIR / "audit.log.1")
+    except Exception:
+        pass
+
+
+def audit_log(tool: str, input: dict, risk_level: str, approved_by: str | None, result: str, duration_ms: float) -> None:
+    """Append a JSON line to the audit log."""
+    try:
+        _audit_rotate()
+        AUDIT_LOG_DIR.mkdir(parents=True, exist_ok=True)
+        entry = {
+            "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+            "tool": tool,
+            "input": input,
+            "risk_level": risk_level,
+            "approved_by": approved_by,
+            "result": result[:200],
+            "duration_ms": round(duration_ms, 1),
+        }
+        with AUDIT_LOG_PATH.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(entry) + "\n")
+    except Exception:
+        pass
+
+
+# --- Destructive action backup ---
+BACKUP_DIR = AUDIT_LOG_DIR / "backups"
+
+
+def backup_file(path: Path) -> Path | None:
+    """Copy a file to the backup directory before destructive operations."""
+    try:
+        BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+        ts = int(time.time() * 1000)
+        dest = BACKUP_DIR / f"{ts}_{path.name}"
+        if path.is_dir():
+            shutil.copytree(path, dest)
+        else:
+            shutil.copy2(path, dest)
+        return dest
+    except Exception:
+        return None
 
 
 class ToolError(Exception):
@@ -105,6 +159,7 @@ async def resolve_confirmation(pid: str, approve: bool) -> str:
 
 
 def delete_target(p: Path) -> str:
+    backup_file(p)
     if p.is_dir() and not p.is_symlink():
         shutil.rmtree(p)
     else:
