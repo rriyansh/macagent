@@ -22,6 +22,15 @@ fi
 curl -sf "$OLLAMA_URL/api/tags" >/dev/null 2>&1 || { echo "Ollama did not start; see logs/ollama.log" >&2; exit 1; }
 ollama list | awk 'NR>1{print $1}' | grep -qx "$MODEL" || ollama pull "$MODEL"
 
+# --- Warm-up both models so first user request is sub-second ---
+FAST_MODEL="${OLLAMA_FAST_MODEL:-llama3.2:3b}"
+REASONING_MODEL="${OLLAMA_REASONING_MODEL:-llama2:7b}"
+for WM in "$MODEL" "$FAST_MODEL" "$REASONING_MODEL"; do
+  ollama list | awk 'NR>1{print $1}' | grep -qx "$WM" || continue
+  curl -sf "$OLLAMA_URL/api/generate" -d "{\"model\":\"$WM\",\"prompt\":\"\",\"keep_alive\":\"${OLLAMA_KEEP_ALIVE:-30m}\"}" >/dev/null 2>&1 &
+done
+wait
+
 # --- Tailscale: remote access via tailscale serve; loopback stays 127.0.0.1 ---
 BIND_HOST="127.0.0.1"
 TS_URL=""
