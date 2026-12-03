@@ -68,7 +68,7 @@ request_queue = PriorityRequestQueue(run_lock)
 
 # --- Rate limiting ---
 _TOOL_CALLS: dict[str, list[float]] = {}
-_GLOBAL_CALLS: list[float] = {}
+_GLOBAL_CALLS: list[float] = []
 TOOL_RATE_LIMIT = 30  # per tool per minute
 GLOBAL_RATE_LIMIT = 100  # global per minute
 
