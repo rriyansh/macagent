@@ -6,7 +6,6 @@ import hmac
 import json
 import shutil
 import time
-from contextlib import asynccontextmanager
 from typing import AsyncIterator, Any
 
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -99,19 +98,24 @@ async def _reaper() -> None:
         await BROWSER.close_if_idle()
 
 
-@asynccontextmanager
-async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+_reaper_task: asyncio.Task | None = None
+
+
+@app.on_event("startup")
+async def _startup() -> None:
+    global _reaper_task
     if len(settings.token) < 12 or settings.token == "change-me":
         raise RuntimeError("Set a strong APP_TOKEN in .env (run ./setup.sh)")
-    task = asyncio.create_task(_reaper())
-    try:
-        yield
-    finally:
-        task.cancel()
-        await BROWSER.close()
+    _reaper_task = asyncio.create_task(_reaper())
 
 
-app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+@app.on_event("shutdown")
+async def _shutdown() -> None:
+    if _reaper_task:
+        _reaper_task.cancel()
+    await BROWSER.close()
 
 
 @app.middleware("http")
