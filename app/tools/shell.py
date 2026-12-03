@@ -82,5 +82,5 @@ async def run_command(a: Args) -> str:
 
 
 TOOLS = [
-    Tool("run_command", "run a zsh command in the workspace (destructive commands are blocked)", {"command": prop("string", "shell command"), "timeout": prop("integer", "seconds, max 60")}, ("command",), "running command", run_command),
+    Tool("run_command", "USE when user asks to run a shell/terminal command. Requires 'command' argument. Optional 'timeout' (seconds, max 60). Runs in workspace with nice -n 10. DESTRUCTIVE COMMANDS ARE BLOCKED (rm -rf, sudo, shutdown, diskutil, launchctl, chown, chmod, passwd, pipe-to-shell, redirects outside workspace). HIGH RISK — requires iPhone approval. DO NOT use for file operations (use fs tools) or app control (use macapps tools).", {"command": prop("string", "shell command"), "timeout": prop("integer", "seconds, max 60")}, ("command",), "running command", run_command),
 ]

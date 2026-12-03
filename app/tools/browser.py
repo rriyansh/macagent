@@ -209,8 +209,8 @@ async def screenshot_page(a: Args) -> str:
 
 
 TOOLS = [
-    Tool("web_search", "search the web with Brave, returns titles/urls/snippets", {"query": prop("string", "search terms"), "max_results": prop("integer", "1-8")}, ("query",), "searching web", web_search),
-    Tool("read_webpage", "open a URL and extract readable text", {"url": prop("string", "page url"), "max_chars": prop("integer", "limit")}, ("url",), "reading page", read_webpage),
-    Tool("download_file", "download a URL into workspace/downloads using the logged-in browser session", {"url": prop("string", "file url"), "filename": prop("string", "optional name")}, ("url",), "downloading", download_file),
-    Tool("screenshot_page", "screenshot a URL", {"url": prop("string", "page url"), "full_page": prop("boolean", "whole page")}, ("url",), "taking screenshot", screenshot_page),
+    Tool("web_search", "USE when user asks to search the web. Requires 'query'. Optional 'max_results' (1-8). Uses Brave browser search. Returns titles, URLs, and snippets. DO NOT use for opening specific URLs (use open_url from macapps) or reading webpage content (use read_webpage).", {"query": prop("string", "search terms"), "max_results": prop("integer", "1-8")}, ("query",), "searching web", web_search),
+    Tool("read_webpage", "USE when user asks to read the contents of a webpage. Requires 'url'. Optional 'max_chars' to limit output. Extracts readable text from the page. DO NOT use for search (use web_search) or downloading (use download_file).", {"url": prop("string", "page url"), "max_chars": prop("integer", "limit")}, ("url",), "reading page", read_webpage),
+    Tool("download_file", "USE when user asks to download a file from a URL. Requires 'url'. Optional 'filename'. Saves to workspace/downloads/. Uses logged-in browser session. DO NOT use for reading webpage content (use read_webpage).", {"url": prop("string", "file url"), "filename": prop("string", "optional name")}, ("url",), "downloading", download_file),
+    Tool("screenshot_page", "USE when user asks to take a screenshot of a webpage. Requires 'url'. Optional 'full_page' (boolean). Saves to workspace/screenshots/. DO NOT use for screen capture of local apps (use screenshot_app from macapps).", {"url": prop("string", "page url"), "full_page": prop("boolean", "whole page")}, ("url",), "taking screenshot", screenshot_page),
 ]
