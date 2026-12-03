@@ -22,6 +22,24 @@ if lsof -ti:"$PORT" >/dev/null 2>&1; then
   fi
   echo "Port $PORT freed."
 fi
+
+# --- Hardware-aware model recommendation ---
+RAM_BYTES=$(sysctl -n hw.memsize 2>/dev/null || echo "0")
+RAM_GB=$((RAM_BYTES / 1024 / 1024 / 1024))
+CHIP=$(sysctl -n machdep.cpu.brand_string 2>/dev/null || echo "unknown")
+MACOS_VER=$(sw_vers -productVersion 2>/dev/null || echo "unknown")
+echo "Mac Agent | hardware: ${CHIP} | ${RAM_GB}GB RAM | macOS ${MACOS_VER}"
+if [ "$RAM_GB" -le 8 ]; then
+  echo "Recommendation: qwen3:4b (Q4) or llama3.2:3b — safe for 8GB RAM"
+elif [ "$RAM_GB" -le 16 ]; then
+  echo "Recommendation: qwen3:8b or llama3.1:8b — fits 16GB RAM"
+else
+  echo "Recommendation: gpt-oss:20b or llama3.1:70b (Q4) — fits 32GB+ RAM"
+fi
+echo "Configured model: $MODEL"
+if [ "$RAM_GB" -le 8 ] && [ "$MODEL" != "qwen3:4b" ] && [ "$MODEL" != "llama3.2:3b" ]; then
+  echo "WARNING: $MODEL may be too large for 8GB RAM. Consider: ollama pull qwen3:4b" >&2
+fi
 mkdir -p logs
 # shellcheck disable=SC1091
 source .venv/bin/activate
