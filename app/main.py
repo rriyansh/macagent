@@ -101,15 +101,27 @@ async def ping() -> dict[str, object]:
 
 
 @app.post("/api/chat", dependencies=[Depends(require_auth)])
-async def chat(body: ChatIn) -> StreamingResponse:
+async def chat(body: ChatIn, request: Request) -> StreamingResponse:
     session = sessions.get(body.session_id)
 
     async def stream() -> AsyncIterator[str]:
         if run_lock.locked():
             yield f"data: {json.dumps({'type': 'status', 'text': 'waiting for previous task...'})}\n\n"
         async with run_lock:
-            async for event in agent.run(session, body.message):
-                yield f"data: {json.dumps(event)}\n\n"
+            gen = agent.run(session, body.message)
+            try:
+                async for event in gen:
+                    try:
+                        if request.is_disconnected():
+                            break
+                    except Exception:
+                        pass
+                    yield f"data: {json.dumps(event)}\n\n"
+            finally:
+                try:
+                    await gen.aclose()
+                except Exception:
+                    pass
         yield 'data: {"type": "done"}\n\n'
 
     return StreamingResponse(
