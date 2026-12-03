@@ -13,7 +13,7 @@ from typing import Any, AsyncIterator
 from .config import settings
 from .llm import OllamaError, ollama
 from .mcp_bridge import mcp_bridge
-from .safety import ToolError
+from .safety import ToolError, audit_log, queue_confirmation
 from .tools import TOOLS
 from .tools.base import Tool
 
@@ -359,6 +359,7 @@ class Agent:
 
                 for call_id, name, obs, args in results:
                     tool = tools_map.get(name)
+                    is_mcp = name.startswith("mcp_")
                     yield {"type": "tool", "name": name, "label": tool.label if tool else name, "args": _brief(args)}
                     if obs.startswith("CONFIRMATION_REQUIRED:"):
                         _, cid, desc = obs.split(":", 2)
@@ -370,6 +371,12 @@ class Agent:
                     yield {"type": "result", "name": name, "ok": not obs.startswith("ERROR"), "text": obs[:300]}
                     # Tool result message with matching call_id for Ollama
                     messages.append({"role": "tool", "tool_call_id": call_id, "tool_name": name, "content": obs})
+                    # Audit log
+                    try:
+                        risk = tool.risk_level if tool else "low"
+                        audit_log(name, args or {}, risk, None, obs, 0)
+                    except Exception:
+                        pass
 
             else:
                 final = f"I hit the step limit. Last result:\n{last_obs[:600]}"
