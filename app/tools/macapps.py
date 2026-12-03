@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import plistlib
 import re
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -21,38 +23,115 @@ SCRIPT_BLOCK = re.compile(
     r">\s*|curl\s.*\|)\b", re.I
 )
 
+# Common app name aliases for fuzzy matching
+APP_ALIASES = {
+    "notes": "Notes",
+    "note": "Notes",
+    "safari": "Safari",
+    "chrome": "Google Chrome",
+    "google chrome": "Google Chrome",
+    "firefox": "Firefox",
+    "finder": "Finder",
+    "terminal": "Terminal",
+    "iterm": "iTerm",
+    "iterm2": "iTerm",
+    "vscode": "Visual Studio Code",
+    "visual studio code": "Visual Studio Code",
+    "code": "Visual Studio Code",
+    "music": "Music",
+    "itunes": "Music",
+    "mail": "Mail",
+    "messages": "Messages",
+    "imessage": "Messages",
+    "preview": "Preview",
+    "textedit": "TextEdit",
+    "calculator": "Calculator",
+    "calendar": "Calendar",
+    "contacts": "Contacts",
+    "photos": "Photos",
+    "maps": "Maps",
+    "weather": "Weather",
+    "clock": "Clock",
+    "reminders": "Reminders",
+    "tv": "TV",
+    "podcasts": "Podcasts",
+    "books": "Books",
+    "face time": "FaceTime",
+    "facetime": "FaceTime",
+    "chess": "Chess",
+    "dictation": "Dictation",
+    "grab": "Grab",
+    "disk utility": "Disk Utility",
+    "activity monitor": "Activity Monitor",
+    "keychain access": "Keychain Access",
+    "console": "Console",
+    "system information": "System Information",
+    "system preferences": "System Settings",
+    "system settings": "System Settings",
+    "app store": "App Store",
+    "store": "App Store",
+}
+
+
+def _normalize_app_name(name: str) -> str:
+    """Normalize an app name for matching: strip .app, lowercase, trim."""
+    name = name.strip()
+    if name.lower().endswith(".app"):
+        name = name[:-4]
+    return name.strip()
+
+
+def _resolve_app_name(name: str) -> str:
+    """Resolve a user-provided app name to its actual .app bundle name via aliases."""
+    key = _normalize_app_name(name).lower()
+    if key in APP_ALIASES:
+        return APP_ALIASES[key]
+    return name
+
 
 def _escape_applescript(value: str) -> str:
     return value.replace("\\", "\\\\").replace('"', '\\"')
 
 
 def _discover_apps() -> list[dict[str, str]]:
+    """Discover all installed .app bundles with detailed metadata."""
     found: dict[str, dict[str, str]] = {}
     for d in APP_DIRS:
         if not d.is_dir():
             continue
         for app in sorted(d.glob("*.app")):
-            name = app.stem
-            info = app / "Contents" / "Info.plist"
-            bundle_id = name
-            display = name
+            display = app.stem
+            bundle_id = display
+            version = ""
+            category = ""
             try:
+                info = app / "Contents" / "Info.plist"
                 with info.open("rb") as f:
                     pl = plistlib.load(f)
                 bundle_id = str(pl.get("CFBundleIdentifier", bundle_id))
                 display = str(pl.get("CFBundleDisplayName") or pl.get("CFBundleName", display))
+                version = str(pl.get("CFBundleShortVersionString", version))
+                category = str(pl.get("LSApplicationCategoryType", category))
             except Exception:
                 pass
             key = display.lower()
             if key not in found:
-                found[key] = {"name": display, "path": str(app), "bundle_id": bundle_id}
-    return sorted(found.values(), key=lambda a: a["name"])
+                found[key] = {
+                    "name": display,
+                    "bundle_id": bundle_id,
+                    "path": str(app),
+                    "version": version,
+                    "category": category,
+                }
+    return sorted(found.values(), key=lambda a: a["name"].lower())
 
 
-async def _osascript(source: str, timeout: int = 30) -> tuple[int, str, str]:
+async def _run(cmd: list[str], timeout: int = 30) -> tuple[int, str, str]:
+    """Run a shell command with timeout and return (returncode, stdout, stderr)."""
     proc = await asyncio.create_subprocess_exec(
-        "osascript", "-e", source,
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        *cmd,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
     )
     try:
         out, err = await asyncio.wait_for(proc.communicate(), timeout)
@@ -62,74 +141,193 @@ async def _osascript(source: str, timeout: int = 30) -> tuple[int, str, str]:
         except ProcessLookupError:
             pass
         await proc.wait()
-        raise ToolError(f"AppleScript timed out after {timeout}s")
+        raise ToolError(f"command timed out after {timeout}s: {' '.join(cmd)}")
     return proc.returncode or 0, out.decode(errors="replace"), err.decode(errors="replace")
+
+
+async def _osascript(source: str, timeout: int = 30) -> tuple[int, str, str]:
+    return await _run(["osascript", "-e", source], timeout)
+
+
+async def _is_app_running(name: str) -> bool:
+    """Check if an application process is currently running."""
+    resolved = _resolve_app_name(name)
+    source = f'tell application "System Events" to (name of every process) contains "{_escape_applescript(resolved)}"'
+    code, out, _ = await _osascript(source, timeout=10)
+    return code == 0 and "true" in out.lower()
 
 
 async def _open_app(name: str) -> tuple[int, str, str]:
-    proc = await asyncio.create_subprocess_exec(
-        "open", "-a", name,
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-    )
-    try:
-        out, err = await asyncio.wait_for(proc.communicate(), 30)
-    except asyncio.TimeoutError:
-        try:
-            proc.kill()
-        except ProcessLookupError:
-            pass
-        await proc.wait()
-        raise ToolError(f"timed out launching {name}")
-    return proc.returncode or 0, out.decode(errors="replace"), err.decode(errors="replace")
+    """Launch an app using `open -a` with fallback to AppleScript activate."""
+    resolved = _resolve_app_name(name)
+    # Try `open -a` first
+    code, out, err = await _run(["open", "-a", resolved], timeout=30)
+    if code == 0:
+        await asyncio.sleep(1.5)
+        if await _is_app_running(resolved):
+            return 0, out, err
+    # Fallback: AppleScript activate
+    source = f'tell application "{_escape_applescript(resolved)}" to activate'
+    code2, out2, err2 = await _osascript(source, timeout=30)
+    if code2 == 0:
+        await asyncio.sleep(1.5)
+        if await _is_app_running(resolved):
+            return 0, out2, err2
+    # Return the best error we have
+    if code != 0:
+        return code, out, err
+    return code2, out2, err2
 
 
 async def list_apps(a: Args) -> str:
+    """List installed applications with structured metadata."""
     query = str(a.get("query") or "").lower()
     apps = await asyncio.to_thread(_discover_apps)
     if query:
-        apps = [app for app in apps if query in app["name"].lower() or query in app["bundle_id"].lower()]
+        apps = [
+            app for app in apps
+            if query in app["name"].lower()
+            or query in app["bundle_id"].lower()
+            or query in app.get("category", "").lower()
+        ]
     if not apps:
         return "no matching applications found"
-    lines = [f"{i + 1}. {app['name']}  ({app['bundle_id']})  [{app['path']}]" for i, app in enumerate(apps[:60])]
+    lines = []
+    for i, app in enumerate(apps[:80], 1):
+        parts = [f"{i}. {app['name']}"]
+        if app.get("bundle_id"):
+            parts.append(f"({app['bundle_id']})")
+        if app.get("version"):
+            parts.append(f"v{app['version']}")
+        lines.append(" ".join(parts))
     return "\n".join(lines)
 
 
+async def list_apps_json(a: Args) -> str:
+    """Return installed applications as structured JSON for programmatic use."""
+    query = str(a.get("query") or "").lower()
+    apps = await asyncio.to_thread(_discover_apps)
+    if query:
+        apps = [
+            app for app in apps
+            if query in app["name"].lower()
+            or query in app["bundle_id"].lower()
+            or query in app.get("category", "").lower()
+        ]
+    result = []
+    for app in apps:
+        running = await _is_app_running(app["name"])
+        result.append({
+            "name": app["name"],
+            "bundle_id": app.get("bundle_id", ""),
+            "path": app.get("path", ""),
+            "version": app.get("version", ""),
+            "category": app.get("category", ""),
+            "running": running,
+        })
+    return json.dumps(result, indent=2)
+
+
 async def launch_app(a: Args) -> str:
+    """Launch an application by name with retry and verification."""
     name = str(a["name"]).strip()
     if not name:
         raise ToolError("app name required")
-    code, out, err = await _open_app(name)
+    resolved = _resolve_app_name(name)
+    if await _is_app_running(resolved):
+        return f"{resolved} is already running"
+    code, out, err = await _open_app(resolved)
     if code != 0:
-        raise ToolError(f"failed to launch {name}: {err.strip() or out.strip()}")
+        raise ToolError(f"failed to launch {resolved}: {err.strip() or out.strip()}")
     await asyncio.sleep(1.0)
-    return f"Launched {name}"
+    if not await _is_app_running(resolved):
+        raise ToolError(f"launched {resolved} but process not detected")
+    return f"Launched {resolved}"
 
 
 async def focus_app(a: Args) -> str:
+    """Bring an application to the foreground."""
     name = str(a["name"]).strip()
     if not name:
         raise ToolError("app name required")
-    source = f'tell application "{_escape_applescript(name)}" to activate'
+    resolved = _resolve_app_name(name)
+    if not await _is_app_running(resolved):
+        # Try to launch first if not running
+        await launch_app({"name": resolved})
+        await asyncio.sleep(1.0)
+    source = f'tell application "{_escape_applescript(resolved)}" to activate'
     code, out, err = await _osascript(source)
     if code != 0:
-        raise ToolError(f"failed to focus {name}: {err.strip() or out.strip()}")
-    return f"Focused {name}"
+        raise ToolError(f"failed to focus {resolved}: {err.strip() or out.strip()}")
+    return f"Focused {resolved}"
 
 
 async def quit_app(a: Args) -> str:
+    """Quit an application (system-critical processes are protected)."""
     name = str(a["name"]).strip()
     if not name:
         raise ToolError("app name required")
-    if is_protected_app(name):
-        raise ToolError(f"refusing to quit system-critical process: {name}")
-    source = f'tell application "{_escape_applescript(name)}" to quit'
+    resolved = _resolve_app_name(name)
+    if is_protected_app(resolved):
+        raise ToolError(f"refusing to quit system-critical process: {resolved}")
+    if not await _is_app_running(resolved):
+        return f"{resolved} is not running"
+    source = f'tell application "{_escape_applescript(resolved)}" to quit'
     code, out, err = await _osascript(source)
     if code != 0:
-        raise ToolError(f"failed to quit {name}: {err.strip() or out.strip()}")
-    return f"Quit {name}"
+        raise ToolError(f"failed to quit {resolved}: {err.strip() or out.strip()}")
+    await asyncio.sleep(1.0)
+    return f"Quit {resolved}"
+
+
+async def get_running_apps(a: Args) -> str:
+    """List currently running applications."""
+    source = 'tell application "System Events" to name of every process whose background only is false'
+    code, out, err = await _osascript(source, timeout=15)
+    if code != 0:
+        raise ToolError(f"failed to list running apps: {err.strip() or out.strip()}")
+    names = [n.strip() for n in out.strip().split(",") if n.strip()]
+    # Filter out system processes
+    known = {a["name"] for a in await asyncio.to_thread(_discover_apps)}
+    user_apps = [n for n in names if n in known or n not in {"WindowServer", "loginwindow", "Dock", "SystemUIServer"}]
+    if not user_apps:
+        return "no user applications running"
+    lines = [f"{i + 1}. {n}" for i, n in enumerate(sorted(user_apps))]
+    return "\n".join(lines)
+
+
+async def app_info(a: Args) -> str:
+    """Get detailed information about a specific installed application."""
+    name = str(a["name"]).strip()
+    if not name:
+        raise ToolError("app name required")
+    resolved = _resolve_app_name(name)
+    apps = await asyncio.to_thread(_discover_apps)
+    app = next((a for a in apps if a["name"].lower() == resolved.lower()), None)
+    if not app:
+        # Try fuzzy contains match
+        matches = [a for a in apps if resolved.lower() in a["name"].lower()]
+        if len(matches) == 1:
+            app = matches[0]
+        elif len(matches) > 1:
+            names = ", ".join(m["name"] for m in matches[:10])
+            raise ToolError(f"multiple apps match '{name}': {names}. Please be more specific.")
+        else:
+            raise ToolError(f"application not found: {name}")
+    running = await _is_app_running(app["name"])
+    lines = [
+        f"Name: {app['name']}",
+        f"Bundle ID: {app.get('bundle_id', 'N/A')}",
+        f"Version: {app.get('version', 'N/A')}",
+        f"Category: {app.get('category', 'N/A')}",
+        f"Path: {app.get('path', 'N/A')}",
+        f"Running: {running}",
+    ]
+    return "\n".join(lines)
 
 
 async def run_applescript(a: Args) -> str:
+    """Run an AppleScript (destructive commands blocked)."""
     source = str(a["script"]).strip()
     if not source:
         raise ToolError("script required")
@@ -142,11 +340,12 @@ async def run_applescript(a: Args) -> str:
 
 
 async def type_text(a: Args) -> str:
+    """Type text into the focused application."""
     text = str(a.get("text", ""))
     name = str(a.get("app") or "").strip()
     if name:
         await focus_app({"name": name})
-        await asyncio.sleep(0.4)
+        await asyncio.sleep(0.5)
     safe = _escape_applescript(text)
     source = f'tell application "System Events" to keystroke "{safe}"'
     code, out, err = await _osascript(source)
@@ -156,6 +355,7 @@ async def type_text(a: Args) -> str:
 
 
 async def hotkey(a: Args) -> str:
+    """Press a keyboard shortcut (e.g. cmd+space)."""
     keys = [str(k).strip().lower() for k in a.get("keys", []) if str(k).strip()]
     if not keys:
         raise ToolError("keys required")
@@ -186,14 +386,16 @@ async def hotkey(a: Args) -> str:
 
 
 async def click_menu(a: Args) -> str:
+    """Click a menu bar item via System Events UI scripting."""
     app = str(a.get("app") or "").strip()
     menubar = str(a.get("menubar") or "").strip()
     menu = str(a.get("menu") or "").strip()
     item = str(a.get("item") or "").strip()
     if not app or not menubar or not menu or not item:
         raise ToolError("app, menubar, menu, and item are required")
+    resolved = _resolve_app_name(app)
     source = (
-        f'tell application "System Events" to tell process "{_escape_applescript(app)}" '
+        f'tell application "System Events" to tell process "{_escape_applescript(resolved)}" '
         f'to click menu item "{_escape_applescript(item)}" of menu "{_escape_applescript(menu)}" '
         f'of menu bar item "{_escape_applescript(menubar)}" of menu bar 1'
     )
@@ -204,20 +406,23 @@ async def click_menu(a: Args) -> str:
 
 
 async def get_windows(a: Args) -> str:
+    """List open windows of an application."""
     app = str(a.get("app") or "").strip()
     if not app:
         raise ToolError("app name required")
+    resolved = _resolve_app_name(app)
     source = (
-        f'tell application "System Events" to tell process "{_escape_applescript(app)}" '
+        f'tell application "System Events" to tell process "{_escape_applescript(resolved)}" '
         'to get the name of every window'
     )
     code, out, err = await _osascript(source)
     if code != 0:
-        raise ToolError(f"failed to list windows for {app}: {err.strip() or out.strip()}")
+        raise ToolError(f"failed to list windows for {resolved}: {err.strip() or out.strip()}")
     return out.strip() or "no windows"
 
 
 async def screenshot_app(a: Args) -> str:
+    """Screenshot the screen (optionally focus an app first)."""
     app = str(a.get("app") or "").strip()
     if app:
         await focus_app({"name": app})
@@ -234,6 +439,32 @@ async def screenshot_app(a: Args) -> str:
     return f"Saved screenshot [file: {rel(target)}]"
 
 
+async def open_url(a: Args) -> str:
+    """Open a URL in the default browser or a specific application."""
+    url = str(a.get("url") or "").strip()
+    app = str(a.get("app") or "").strip()
+    if not url:
+        raise ToolError("url required")
+    if not re.match(r"^https?://", url, re.I):
+        url = "https://" + url
+    if app:
+        resolved = _resolve_app_name(app)
+        source = f'tell application "{_escape_applescript(resolved)}" to open location "{_escape_applescript(url)}"'
+        code, out, err = await _osascript(source)
+        if code != 0:
+            # Fallback to default open
+            code2, out2, err2 = await _run(["open", url], timeout=30)
+            if code2 != 0:
+                raise ToolError(f"failed to open {url} in {resolved}: {err.strip() or out.strip()}")
+            return f"Opened {url} (fallback to default browser)"
+        return f"Opened {url} in {resolved}"
+    else:
+        code, out, err = await _run(["open", url], timeout=30)
+        if code != 0:
+            raise ToolError(f"failed to open {url}: {err.strip() or out.strip()}")
+        return f"Opened {url}"
+
+
 def _guarded(run):
     async def wrapper(args: Args) -> str:
         if not settings.app_control:
@@ -243,14 +474,18 @@ def _guarded(run):
 
 
 TOOLS = [
-    Tool("list_apps", "discover installed macOS applications (.app bundles)", {"query": prop("string", "optional name filter")}, (), "discovering apps", _guarded(list_apps)),
-    Tool("launch_app", "launch an installed macOS application by name", {"name": prop("string", "application name")}, ("name",), "launching app", _guarded(launch_app)),
+    Tool("list_apps", "discover installed macOS applications with metadata", {"query": prop("string", "optional name/category filter")}, (), "discovering apps", _guarded(list_apps)),
+    Tool("list_apps_json", "return installed apps as structured JSON with running status", {"query": prop("string", "optional filter")}, (), "discovering apps", _guarded(list_apps_json)),
+    Tool("launch_app", "launch an installed macOS application by name (retry + verify)", {"name": prop("string", "application name")}, ("name",), "launching app", _guarded(launch_app)),
     Tool("focus_app", "bring an application to the foreground", {"name": prop("string", "application name")}, ("name",), "focusing app", _guarded(focus_app)),
     Tool("quit_app", "quit an application (system-critical processes are protected)", {"name": prop("string", "application name")}, ("name",), "quitting app", _guarded(quit_app)),
+    Tool("get_running_apps", "list currently running user applications", {}, (), "listing running apps", _guarded(get_running_apps)),
+    Tool("app_info", "get detailed info about a specific installed application", {"name": prop("string", "application name")}, ("name",), "getting app info", _guarded(app_info)),
     Tool("run_applescript", "run an AppleScript (destructive commands blocked)", {"script": prop("string", "AppleScript source")}, ("script",), "running AppleScript", _guarded(run_applescript)),
     Tool("type_text", "type text into the focused application", {"text": prop("string", "text to type"), "app": prop("string", "optional app to focus first")}, ("text",), "typing text", _guarded(type_text)),
     Tool("hotkey", "press a keyboard shortcut (e.g. cmd+space)", {"keys": prop("string", "keys like cmd, space, c")}, ("keys",), "pressing hotkey", _guarded(hotkey)),
     Tool("click_menu", "click a menu bar item via System Events UI scripting", {"app": prop("string", "application name"), "menubar": prop("string", "menu bar title e.g. File"), "menu": prop("string", "menu name"), "item": prop("string", "menu item")}, ("app", "menubar", "menu", "item"), "clicking menu", _guarded(click_menu)),
     Tool("get_windows", "list open windows of an application", {"app": prop("string", "application name")}, ("app",), "listing windows", _guarded(get_windows)),
     Tool("screenshot_app", "screenshot the screen (optionally focus an app first)", {"app": prop("string", "optional app to focus")}, (), "screenshotting", _guarded(screenshot_app)),
+    Tool("open_url", "open a URL in the default browser or a specific app", {"url": prop("string", "URL to open"), "app": prop("string", "optional app to open URL in")}, ("url",), "opening URL", _guarded(open_url)),
 ]
