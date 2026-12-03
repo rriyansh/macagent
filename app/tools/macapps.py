@@ -465,6 +465,67 @@ async def open_url(a: Args) -> str:
         return f"Opened {url}"
 
 
+async def battery_status(a: Args) -> str:
+    """Get current battery percentage and charging state."""
+    code, out, err = await _run(["pmset", "-g", "batt"], timeout=15)
+    if code != 0:
+        raise ToolError(f"failed to read battery status: {err.strip() or out.strip()}")
+    # Parse output like: "Now drawing from 'AC Power'\n-InternalBattery-0 87%; charging; 4:30 remaining"
+    lines = out.strip().splitlines()
+    result_lines = []
+    for line in lines:
+        if "%" in line:
+            # Extract percentage
+            pct_match = re.search(r"(\d+)%", line)
+            pct = pct_match.group(1) + "%" if pct_match else "unknown"
+            charging = "charging" if "charging" in line.lower() else ("discharging" if "discharging" in line.lower() else "on AC")
+            time_match = re.search(r"(\d+:\d+) remaining", line)
+            time_rem = time_match.group(1) if time_match else ""
+            result_lines.append(f"Battery: {pct} ({charging})" + (f", {time_rem} remaining" if time_rem else ""))
+    if not result_lines:
+        # Fallback: try to parse any percentage in output
+        pct_match = re.search(r"(\d+)%", out)
+        if pct_match:
+            result_lines.append(f"Battery: {pct_match.group(1)}%")
+        else:
+            result_lines.append("Battery status unavailable")
+    return "\n".join(result_lines)
+
+
+async def system_info(a: Args) -> str:
+    """Get basic macOS system information."""
+    parts = []
+    # macOS version
+    code, out, _ = await _run(["sw_vers"], timeout=10)
+    if code == 0:
+        for line in out.strip().splitlines():
+            if line.startswith("ProductName:"):
+                parts.append(f"macOS: {line.split(':', 1)[1].strip()}")
+            elif line.startswith("ProductVersion:"):
+                parts.append(f"Version: {line.split(':', 1)[1].strip()}")
+            elif line.startswith("BuildVersion:"):
+                parts.append(f"Build: {line.split(':', 1)[1].strip()}")
+    # Hardware model
+    code, out, _ = await _run(["sysctl", "-n", "hw.model"], timeout=10)
+    if code == 0 and out.strip():
+        parts.append(f"Model: {out.strip()}")
+    # Processor
+    code, out, _ = await _run(["sysctl", "-n", "machdep.cpu.brand_string"], timeout=10)
+    if code == 0 and out.strip():
+        parts.append(f"Processor: {out.strip()}")
+    # Memory
+    code, out, _ = await _run(["sysctl", "-n", "hw.memsize"], timeout=10)
+    if code == 0 and out.strip():
+        try:
+            mem_gb = int(out.strip()) // (1024 ** 3)
+            parts.append(f"Memory: {mem_gb} GB")
+        except ValueError:
+            pass
+    if not parts:
+        raise ToolError("could not retrieve system information")
+    return "\n".join(parts)
+
+
 def _guarded(run):
     async def wrapper(args: Args) -> str:
         if not settings.app_control:
@@ -488,4 +549,6 @@ TOOLS = [
     Tool("get_windows", "list open windows of an application", {"app": prop("string", "application name")}, ("app",), "listing windows", _guarded(get_windows)),
     Tool("screenshot_app", "screenshot the screen (optionally focus an app first)", {"app": prop("string", "optional app to focus")}, (), "screenshotting", _guarded(screenshot_app)),
     Tool("open_url", "open a URL in the default browser or a specific app", {"url": prop("string", "URL to open"), "app": prop("string", "optional app to open URL in")}, ("url",), "opening URL", _guarded(open_url)),
+    Tool("battery_status", "get current battery percentage and charging state", {}, (), "checking battery", _guarded(battery_status)),
+    Tool("system_info", "get macOS system information (version, model, processor, memory)", {}, (), "getting system info", _guarded(system_info)),
 ]
