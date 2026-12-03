@@ -660,6 +660,108 @@ async def clipboard_history_clear(a: Args) -> str:
     return "clipboard history cleared"
 
 
+async def volume_get(a: Args) -> str:
+    """Get current system volume (0-100)."""
+    source = 'get volume settings'
+    code, out, err = await _osascript(source)
+    if code != 0:
+        raise ToolError(f"failed to get volume: {err.strip() or out.strip()}")
+    # Output like: "output volume: 50, input volume: 75, alert volume: 100, output muted: false"
+    import re as _re
+    match = _re.search(r"output volume:\s*(\d+)", out)
+    vol = match.group(1) if match else "unknown"
+    muted = "muted" if "output muted: true" in out else "unmuted"
+    return f"Volume: {vol}% ({muted})"
+
+
+async def volume_set(a: Args) -> str:
+    """Set system volume (0-100)."""
+    level = int(a.get("level", 0))
+    if level < 0 or level > 100:
+        raise ToolError("volume level must be 0-100")
+    source = f'set volume output volume {level}'
+    code, out, err = await _osascript(source)
+    if code != 0:
+        raise ToolError(f"failed to set volume: {err.strip() or out.strip()}")
+    return f"Volume set to {level}%"
+
+
+async def volume_mute(a: Args) -> str:
+    """Mute system volume."""
+    source = 'set volume output muted true'
+    code, out, err = await _osascript(source)
+    if code != 0:
+        raise ToolError(f"failed to mute: {err.strip() or out.strip()}")
+    return "Volume muted"
+
+
+async def volume_unmute(a: Args) -> str:
+    """Unmute system volume."""
+    source = 'set volume output muted false'
+    code, out, err = await _osascript(source)
+    if code != 0:
+        raise ToolError(f"failed to unmute: {err.strip() or out.strip()}")
+    return "Volume unmuted"
+
+
+async def brightness_get(a: Args) -> str:
+    """Get display brightness (0-100)."""
+    code, out, err = await _run(["osascript", "-e", "get brightness of (get (every display))"], timeout=10)
+    if code != 0:
+        # Fallback: try brightness command
+        code2, out2, err2 = await _run(["brightness", "-l"], timeout=10)
+        if code2 != 0:
+            raise ToolError("could not read brightness")
+        import re as _re
+        match = _re.search(r"brightness\s+([\d.]+)", out2)
+        val = float(match.group(1)) if match else 0
+        return f"Brightness: {int(val * 100)}%"
+    # osascript returns 0-1 range typically
+    try:
+        val = float(out.strip())
+        return f"Brightness: {int(val * 100)}%"
+    except ValueError:
+        return f"Brightness: {out.strip()}"
+
+
+async def brightness_set(a: Args) -> str:
+    """Set display brightness (0-100)."""
+    level = int(a.get("level", 50))
+    if level < 0 or level > 100:
+        raise ToolError("brightness level must be 0-100")
+    val = level / 100.0
+    # Try brightness CLI first
+    code, out, err = await _run(["brightness", str(val)], timeout=10)
+    if code == 0:
+        return f"Brightness set to {level}%"
+    # Fallback to osascript
+    source = f'tell application "System Events" to set brightness of (get (every display)) to {val}'
+    code2, out2, err2 = await _osascript(source)
+    if code2 != 0:
+        raise ToolError(f"failed to set brightness: {err2.strip() or out2.strip()}")
+    return f"Brightness set to {level}%"
+
+
+async def dark_mode_toggle(a: Args) -> str:
+    """Toggle dark mode on/off."""
+    source = 'tell application "System Events" to tell appearance preferences to set dark mode to not dark mode'
+    code, out, err = await _osascript(source)
+    if code != 0:
+        raise ToolError(f"failed to toggle dark mode: {err.strip() or out.strip()}")
+    return "Dark mode toggled"
+
+
+async def focus_mode_set(a: Args) -> str:
+    """Set Do Not Disturb / Focus mode on or off."""
+    on = bool(a.get("on", True))
+    state = "on" if on else "off"
+    source = f'tell application "System Events" to set do not disturb to {state}'
+    code, out, err = await _osascript(source)
+    if code != 0:
+        raise ToolError(f"failed to set focus mode: {err.strip() or out.strip()}")
+    return f"Focus mode {state}"
+
+
 def _guarded(run):
     async def wrapper(args: Args) -> str:
         if not settings.app_control:
@@ -690,4 +792,12 @@ TOOLS = [
     Tool("clipboard_write", "write text to clipboard via pbcopy", {"text": prop("string", "text to copy")}, ("text",), "writing clipboard", clipboard_write),
     Tool("clipboard_history_list", "return last 10 clipboard entries", {}, (), "listing clipboard history", clipboard_history_list),
     Tool("clipboard_history_clear", "clear stored clipboard history", {}, (), "clearing clipboard history", clipboard_history_clear),
+    Tool("volume_get", "get current system volume (0-100)", {}, (), "getting volume", volume_get),
+    Tool("volume_set", "set system volume (0-100)", {"level": prop("integer", "volume level 0-100")}, ("level",), "setting volume", volume_set),
+    Tool("volume_mute", "mute system volume", {}, (), "muting volume", volume_mute),
+    Tool("volume_unmute", "unmute system volume", {}, (), "unmuting volume", volume_unmute),
+    Tool("brightness_get", "get display brightness (0-100)", {}, (), "getting brightness", brightness_get),
+    Tool("brightness_set", "set display brightness (0-100)", {"level": prop("integer", "brightness level 0-100")}, ("level",), "setting brightness", brightness_set),
+    Tool("dark_mode_toggle", "toggle dark mode on/off", {}, (), "toggling dark mode", dark_mode_toggle),
+    Tool("focus_mode_set", "set Do Not Disturb / Focus mode on or off", {"on": prop("boolean", "true or false")}, ("on",), "setting focus mode", focus_mode_set),
 ]
