@@ -30,6 +30,7 @@ Event = dict[str, Any]
 class ToolCall:
     name: str
     arguments: dict[str, Any]
+    call_id: str | None = None
 
 
 @dataclass
@@ -104,7 +105,7 @@ def _loads(raw: str) -> dict[str, Any] | None:
     return None
 
 
-def _to_call(obj: dict[str, Any]) -> ToolCall | None:
+def _to_call(obj: dict[str, Any], call_id: str | None = None) -> ToolCall | None:
     if isinstance(obj.get("function"), dict):
         obj = obj["function"]
     name = obj.get("name") or obj.get("tool") or obj.get("tool_name") or obj.get("action")
@@ -113,7 +114,7 @@ def _to_call(obj: dict[str, Any]) -> ToolCall | None:
         args = _loads(args) or {}
     if not isinstance(name, str) or not isinstance(args, dict):
         return None
-    return ToolCall(name, args)
+    return ToolCall(name, args, call_id)
 
 
 def extract_tool_calls(text: str) -> list[ToolCall]:
@@ -242,10 +243,11 @@ def _native_call(raw: Any) -> ToolCall | None:
     fn = raw.get("function") if isinstance(raw, dict) else None
     if not isinstance(fn, dict) or not isinstance(fn.get("name"), str):
         return None
+    call_id = raw.get("id")
     args = fn.get("arguments") or {}
     if isinstance(args, str):
         args = _loads(args) or {}
-    return ToolCall(fn["name"], args) if isinstance(args, dict) else None
+    return ToolCall(fn["name"], args, call_id) if isinstance(args, dict) else None
 
 
 async def _execute(tool: Tool, args: dict[str, Any]) -> str:
@@ -257,6 +259,24 @@ async def _execute(tool: Tool, args: dict[str, Any]) -> str:
         return f"ERROR: tool timed out after {settings.tool_timeout}s"
     except Exception as exc:
         return f"ERROR: {type(exc).__name__}: {exc}"
+
+
+async def _execute_parallel(tool_calls: list[ToolCall], tools_map: dict[str, Tool]) -> list[tuple[str, str, str, dict[str, Any]]]:
+    """Execute multiple tool calls in parallel. Returns list of (call_id, name, observation, args)."""
+    async def run_one(call: ToolCall) -> tuple[str, str, str, dict[str, Any]]:
+        tool = tools_map.get(call.name)
+        if tool is None:
+            return call.call_id or call.name, call.name, f"ERROR: unknown tool '{call.name}'. Available: {', '.join(TOOLS)}", {}
+        args, err = coerce_args(tool, call.arguments)
+        if err:
+            return call.call_id or call.name, call.name, f"ERROR: {err}", {}
+        obs = await _execute(tool, args)
+        if obs.startswith("CONFIRMATION_REQUIRED:"):
+            _, cid, desc = obs.split(":", 2)
+            return call.call_id or call.name, call.name, f"CONFIRMATION_REQUIRED:{cid}:{desc}", args
+        return call.call_id or call.name, call.name, obs, args
+
+    return await asyncio.gather(*(run_one(c) for c in tool_calls))
 
 
 class Agent:
@@ -273,8 +293,9 @@ class Agent:
         files: list[str] = []
         final, last_obs = "", ""
         empty_retries = bad_format = 0
+        tools_map = {t.name: t for t in TOOLS.values()}
         try:
-            for _ in range(settings.max_steps):
+            for iteration in range(settings.max_steps):
                 fit(messages, settings.prompt_budget)
                 yield {"type": "status", "text": "thinking..."}
                 content, native_raw, streamed = "", [], 0
@@ -312,22 +333,19 @@ class Agent:
                     final = text or "I could not produce an answer."
                     break
 
+                # Limit to 3 parallel tool calls per iteration
                 calls = calls[:3]
                 assistant: dict[str, Any] = {"role": "assistant", "content": content}
                 if native_raw:
                     assistant["tool_calls"] = native_raw[:3]
                 messages.append(assistant)
-                for call in calls:
-                    tool = resolve_tool(call.name)
-                    if tool is None:
-                        obs = f"ERROR: unknown tool '{call.name}'. Available: {', '.join(TOOLS)}"
-                        name = call.name
-                    else:
-                        name = tool.name
-                        args, err = coerce_args(tool, call.arguments)
-                        yield {"type": "tool", "name": name, "label": tool.label, "args": _brief(args)}
-                        yield {"type": "status", "text": f"{tool.label}..."}
-                        obs = f"ERROR: {err}" if err else await _execute(tool, args)
+
+                # Execute tools in parallel
+                results = await _execute_parallel(calls, tools_map)
+
+                for call_id, name, obs, args in results:
+                    tool = tools_map.get(name)
+                    yield {"type": "tool", "name": name, "label": tool.label if tool else name, "args": _brief(args)}
                     if obs.startswith("CONFIRMATION_REQUIRED:"):
                         _, cid, desc = obs.split(":", 2)
                         yield {"type": "confirm", "id": cid, "text": desc}
@@ -336,10 +354,9 @@ class Agent:
                     obs = obs[: settings.tool_output_chars]
                     last_obs = obs
                     yield {"type": "result", "name": name, "ok": not obs.startswith("ERROR"), "text": obs[:300]}
-                    if native_raw:
-                        messages.append({"role": "tool", "tool_name": name, "content": obs})
-                    else:
-                        messages.append({"role": "user", "content": f"TOOL_RESULT {name}:\n{obs}\nContinue. If the task is complete, answer the user in plain text."})
+                    # Tool result message with matching call_id for Ollama
+                    messages.append({"role": "tool", "tool_call_id": call_id, "tool_name": name, "content": obs})
+
             else:
                 final = f"I hit the step limit. Last result:\n{last_obs[:600]}"
 

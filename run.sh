@@ -7,7 +7,7 @@ export PATH="/usr/local/bin:/opt/homebrew/bin:/Applications/Tailscale.app/Conten
 
 cfg() { grep -E "^$1=" .env | tail -1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//' || true; }
 PORT="$(cfg PORT)"; PORT="${PORT:-8765}"
-MODEL="$(cfg OLLAMA_MODEL)"; MODEL="${MODEL:-llama3.2:3b}"
+MODEL="$(cfg OLLAMA_MODEL)"; MODEL="${MODEL:-qwen3:4b}"
 OLLAMA_URL="$(cfg OLLAMA_URL)"; OLLAMA_URL="${OLLAMA_URL:-http://localhost:11434}"
 
 # --- Port conflict detection: kill existing process on PORT or exit with clear message ---
@@ -33,12 +33,13 @@ if ! curl -sf "$OLLAMA_URL/api/tags" >/dev/null 2>&1; then
   for _ in $(seq 1 40); do curl -sf "$OLLAMA_URL/api/tags" >/dev/null 2>&1 && break; sleep 1; done
 fi
 curl -sf "$OLLAMA_URL/api/tags" >/dev/null 2>&1 || { echo "Ollama did not start; see logs/ollama.log" >&2; exit 1; }
-ollama list | awk 'NR>1{print $1}' | grep -qx "$MODEL" || ollama pull "$MODEL"
+ollama list | awk 'NR>1{print $1}' | grep -qx "$MODEL" || { echo "Model $MODEL not installed. Run: ollama pull $MODEL" >&2; exit 1; }
 
 # --- Warm-up both models so first user request is sub-second ---
-FAST_MODEL="${OLLAMA_FAST_MODEL:-llama3.2:3b}"
-REASONING_MODEL="${OLLAMA_REASONING_MODEL:-llama2:7b}"
-for WM in "$MODEL" "$FAST_MODEL" "$REASONING_MODEL"; do
+FAST_MODEL="${OLLAMA_FAST_MODEL:-qwen3:4b}"
+REASONING_MODEL="${OLLAMA_REASONING_MODEL:-qwen3:4b}"
+FALLBACK_MODEL="${OLLAMA_FALLBACK_MODEL:-llama3.2:3b}"
+for WM in "$MODEL" "$FAST_MODEL" "$REASONING_MODEL" "$FALLBACK_MODEL"; do
   ollama list | awk 'NR>1{print $1}' | grep -qx "$WM" || continue
   curl -sf "$OLLAMA_URL/api/generate" -d "{\"model\":\"$WM\",\"prompt\":\"\",\"keep_alive\":\"${OLLAMA_KEEP_ALIVE:-30m}\"}" >/dev/null 2>&1 &
 done

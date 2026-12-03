@@ -47,13 +47,12 @@ class OllamaClient:
         self._native = True
 
     def _options(self, model: str, num_predict: int | None = None) -> dict[str, Any]:
-        is_reasoning = model == settings.ollama_reasoning_model
         return {
             "model": model,
             "num_ctx": settings.num_ctx,
             "num_thread": settings.num_thread,
             "num_predict": num_predict or settings.num_predict,
-            "temperature": 0.1 if is_reasoning else 0.3,
+            "temperature": settings.ollama_temperature,
             "top_p": 0.9,
             "repeat_penalty": 1.05,
             "keep_alive": settings.ollama_keep_alive,
@@ -121,8 +120,8 @@ class OllamaClient:
         return model in names or f"{model}:latest" in names
 
     async def warm_up(self) -> None:
-        """Call /api/generate with empty prompt on both models so first user request is fast."""
-        for model in {settings.ollama_fast_model, settings.ollama_reasoning_model, settings.model}:
+        """Call /api/generate with empty prompt on configured models so first user request is fast."""
+        for model in {settings.ollama_model, settings.ollama_fast_model, settings.ollama_reasoning_model, settings.ollama_fallback_model}:
             if not await self.model_ready(model):
                 continue
             try:
@@ -137,6 +136,9 @@ class OllamaClient:
         """Route to fast or reasoning model based on intent classification."""
         intent = classify_intent(user_message)
         model = settings.ollama_reasoning_model if intent == "reasoning" else settings.ollama_fast_model
+        # Fallback: if primary model not available, try fallback
+        if not await self.model_ready(model):
+            model = settings.ollama_fallback_model
         async for chunk in self.chat_stream(messages, tools, model=model):
             yield chunk
 
