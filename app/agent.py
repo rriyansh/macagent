@@ -167,7 +167,12 @@ def est_tokens(messages: list[dict[str, Any]]) -> int:
     return chars // 3 + 4 * len(messages)
 
 
-def prune_history(history: list[dict[str, Any]], budget: int) -> None:
+def prune_history(history: list[dict[str, Any]], budget: int, max_turns: int = 8) -> None:
+    # First: prune by turn count (keep last max_turns user+assistant pairs)
+    max_messages = max_turns * 2
+    while len(history) > max_messages and len(history) > 2:
+        del history[0:2]
+    # Then: prune by token budget
     while len(history) > 2 and est_tokens(history) > budget:
         del history[0:2]
 
@@ -339,7 +344,7 @@ class Agent:
                 final = f"I hit the step limit. Last result:\n{last_obs[:600]}"
 
             session.history += [{"role": "user", "content": user_text}, {"role": "assistant", "content": final}]
-            prune_history(session.history, settings.history_budget)
+            prune_history(session.history, settings.history_budget, settings.max_history_turns)
             yield {"type": "final", "text": final, "files": list(dict.fromkeys(files))}
         except OllamaError as exc:
             yield {"type": "error", "text": str(exc)}
