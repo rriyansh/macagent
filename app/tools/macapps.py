@@ -951,6 +951,64 @@ async def open_in_vscode(a: Args) -> str:
     return f"Opened {path} in Visual Studio Code"
 
 
+WORKFLOWS_PATH = Path(__file__).resolve().parent.parent.parent / "workflows.json"
+_WORKFLOWS_CACHE: list[dict] | None = None
+
+
+def _load_workflows() -> list[dict]:
+    """Load workflows from workflows.json."""
+    global _WORKFLOWS_CACHE
+    if _WORKFLOWS_CACHE is not None:
+        return _WORKFLOWS_CACHE
+    try:
+        if WORKFLOWS_PATH.is_file():
+            data = json.loads(WORKFLOWS_PATH.read_text(encoding="utf-8"))
+            if isinstance(data, list):
+                _WORKFLOWS_CACHE = data
+                return _WORKFLOWS_CACHE
+    except Exception:
+        pass
+    _WORKFLOWS_CACHE = []
+    return []
+
+
+async def custom_workflow_run(a: Args) -> str:
+    """Run a named custom workflow from workflows.json."""
+    name = str(a.get("name") or "").strip()
+    if not name:
+        raise ToolError("workflow name required")
+    workflows = _load_workflows()
+    wf = next((w for w in workflows if w.get("name", "").lower() == name.lower()), None)
+    if not wf:
+        available = ", ".join(w.get("name", "") for w in workflows[:10])
+        raise ToolError(f"workflow not found: {name}. Available: {available}")
+    results = []
+    for step in wf.get("steps", []):
+        tool_name = step.get("tool")
+        tool_input = step.get("input", {})
+        tool = TOOLS.get(tool_name)
+        if tool is None:
+            results.append(f"  SKIP {tool_name}: unknown tool")
+            continue
+        try:
+            obs = await tool.run(tool_input)
+            results.append(f"  OK   {tool_name}: {obs[:80]}")
+        except ToolError as exc:
+            results.append(f"  FAIL {tool_name}: {exc}")
+        except Exception as exc:
+            results.append(f"  FAIL {tool_name}: {type(exc).__name__}: {exc}")
+    report = "\n".join(results) if results else "no steps executed"
+    return f"Workflow '{wf['name']}' executed:\n{report}"
+
+
+async def reload_workflows(a: Args) -> str:
+    """Reload workflows from workflows.json."""
+    global _WORKFLOWS_CACHE
+    _WORKFLOWS_CACHE = None
+    workflows = _load_workflows()
+    return f"Reloaded {len(workflows)} workflows"
+
+
 def _guarded(run):
     async def wrapper(args: Args) -> str:
         if not settings.app_control:
@@ -1004,4 +1062,6 @@ TOOLS = [
     Tool("git_status", "show git status for a repo path", {"repo_path": prop("string", "repository path")}, (), "git status", git_status),
     Tool("git_log", "show recent git log for a repo path", {"repo_path": prop("string", "repository path"), "n": prop("integer", "number of commits")}, (), "git log", git_log),
     Tool("open_in_vscode", "open a path in Visual Studio Code", {"path": prop("string", "file or folder path")}, ("path",), "opening in VS Code", open_in_vscode),
+    Tool("custom_workflow_run", "run a named custom workflow from workflows.json", {"name": prop("string", "workflow name")}, ("name",), "running workflow", custom_workflow_run),
+    Tool("reload_workflows", "reload workflows from workflows.json", {}, (), "reloading workflows", _guarded(reload_workflows)),
 ]

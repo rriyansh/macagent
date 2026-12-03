@@ -1,0 +1,39 @@
+[
+  {
+    "name": "Study Mode",
+    "description": "Focus for deep work — enable DND, set volume to 30, quit Slack, open Notion",
+    "trigger_phrases": ["study mode", "focus mode on", "deep work"],
+    "steps": [
+      { "tool": "focus_mode_set", "input": { "on": true } },
+      { "tool": "volume_set", "input": { "level": 30 } },
+      { "tool": "quit_app", "input": { "name": "Slack" } },
+      { "tool": "launch_app", "input": { "name": "Notion" } }
+    ],
+    "risk_level": "medium"
+  },
+  {
+    "name": "Work Mode",
+    "description": "Start the workday — disable DND, set volume to 50, open Slack and VS Code",
+    "trigger_phrases": ["work mode", "start work", "workday"],
+    "steps": [
+      { "tool": "focus_mode_set", "input": { "on": false } },
+      { "tool": "volume_set", "input": { "level": 50 } },
+      { "tool": "launch_app", "input": { "name": "Slack" } },
+      { "tool": "launch_app", "input": { "name": "Visual Studio Code" } }
+    ],
+    "risk_level": "medium"
+  },
+  {
+    "name": "Sleep Mode",
+    "description": "Wind down — enable DND, set volume to 10, quit all media apps, dark mode on",
+    "trigger_phrases": ["sleep mode", "wind down", "goodnight"],
+    "steps": [
+      { "tool": "focus_mode_set", "input": { "on": true } },
+      { "tool": "volume_set", "input": { "level": 10 } },
+      { "tool": "quit_app", "input": { "name": "Music" } },
+      { "tool": "quit_app", "input": { "name": "Spotify" } },
+      { "tool": "dark_mode_toggle", "input": {} }
+    ],
+    "risk_level": "medium"
+  }
+]

@@ -207,6 +207,13 @@ async def refresh_apps_endpoint() -> dict[str, object]:
     return {"ok": True, "message": result}
 
 
+@app.post("/api/tools/reload_workflows", dependencies=[Depends(require_auth)])
+async def reload_workflows_endpoint() -> dict[str, object]:
+    from .tools.macapps import reload_workflows
+    result = await reload_workflows({})
+    return {"ok": True, "message": result}
+
+
 @app.get("/api/file", dependencies=[Depends(require_auth)])
 async def get_file(path: str) -> FileResponse:
     try:
