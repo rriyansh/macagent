@@ -366,3 +366,16 @@ async def upload_file(request: Request) -> dict[str, object]:
 
 
 app.mount("/", StaticFiles(directory=WEB, html=True), name="web")
+
+
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    """Catch all unhandled exceptions and return a typed error instead of a 500 traceback."""
+    import traceback
+    import logging
+    logging.getLogger("macagent").error(f"Unhandled error: {exc}\n{traceback.format_exc()}")
+    from fastapi.responses import JSONResponse
+    return JSONResponse(
+        {"ok": False, "error": f"{type(exc).__name__}: {str(exc)}", "error_type": "internal"},
+        status_code=500,
+    )
