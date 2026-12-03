@@ -85,4 +85,72 @@ case "${1:-}" in
   *)
     exec caffeinate -ims python -m uvicorn app.main:app --host "$BIND_HOST" --port "$PORT" --log-level warning
     ;;
+
+  install-daemon)
+    PLIST_DIR="$HOME/Library/LaunchAgents"
+    PLIST_FILE="$PLIST_DIR/com.macagent.plist"
+    LOG_DIR="$HOME/Library/Logs"
+    mkdir -p "$PLIST_DIR" "$LOG_DIR"
+    cat > "$PLIST_FILE" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.macagent</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>$(pwd)/run.sh</string>
+        <string>start-daemon</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>StandardOutPath</key>
+    <string>$LOG_DIR/macagent.log</string>
+    <key>StandardErrorPath</key>
+    <string>$LOG_DIR/macagent.log</string>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    </dict>
+</dict>
+</plist>
+PLIST
+    launchctl load "$PLIST_FILE" 2>/dev/null || true
+    echo "Daemon installed: $PLIST_FILE"
+    echo "Logs: $LOG_DIR/macagent.log"
+    echo "Start with: launchctl start com.macagent"
+    ;;
+
+  uninstall-daemon)
+    PLIST_FILE="$HOME/Library/LaunchAgents/com.macagent.plist"
+    launchctl unload "$PLIST_FILE" 2>/dev/null || true
+    rm -f "$PLIST_FILE"
+    echo "Daemon uninstalled."
+    ;;
+
+  status)
+    if launchctl list com.macagent >/dev/null 2>&1; then
+      echo "Daemon: loaded (com.macagent)"
+    else
+      echo "Daemon: not loaded"
+    fi
+    if curl -sf "http://127.0.0.1:$PORT/api/health" >/dev/null 2>&1; then
+      echo "Server: healthy on http://127.0.0.1:$PORT/api/health"
+    else
+      echo "Server: not responding"
+    fi
+    if pgrep -f "uvicorn app.main:app" >/dev/null 2>&1; then
+      echo "Process: running"
+    else
+      echo "Process: not running"
+    fi
+    ;;
+
+  start-daemon)
+    exec caffeinate -dims python -m uvicorn app.main:app --host "$BIND_HOST" --port "$PORT" --log-level warning
+    ;;
 esac
