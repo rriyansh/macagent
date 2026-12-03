@@ -9,7 +9,7 @@ import secrets
 import time
 from typing import AsyncIterator, Any
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -350,6 +350,19 @@ async def get_file(path: str) -> FileResponse:
     if p.stat().st_size > 100 * 1024 * 1024:
         raise HTTPException(413, "file too large")
     return FileResponse(p, filename=p.name, content_disposition_type="inline")
+
+
+@app.post("/api/upload", dependencies=[Depends(require_auth)])
+async def upload_file(request: Request) -> dict[str, object]:
+    form = await request.form()
+    upload_file = form.get("file")
+    if not upload_file or not hasattr(upload_file, "filename"):
+        raise HTTPException(400, "no file provided")
+    dest = settings.downloads / upload_file.filename
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    content = await upload_file.read()
+    dest.write_bytes(content)
+    return {"ok": True, "path": str(dest), "name": upload_file.filename, "size": len(content)}
 
 
 app.mount("/", StaticFiles(directory=WEB, html=True), name="web")

@@ -1,7 +1,15 @@
 (() => {
   const $ = (s) => document.querySelector(s);
   const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36));
-  const S = { token: localStorage.getItem('token') || '', sid: localStorage.getItem('sid') || uid(), busy: false, history: [], mic: false, recognition: null };
+  const S = {
+    token: localStorage.getItem('token') || '',
+    sid: localStorage.getItem('sid') || uid(),
+    busy: false,
+    history: [],
+    mic: false,
+    recognition: null,
+    uploads: [],
+  };
   localStorage.setItem('sid', S.sid);
 
   const esc = (t) => t.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
@@ -35,9 +43,10 @@
   function addHistory(text) {
     if (!text) return;
     S.history.unshift(text);
-    S.history = S.history.slice(0, 20);
+    S.history = S.history.slice(0, 50);
     localStorage.setItem('history', JSON.stringify(S.history));
     renderHistory();
+    renderSidebar();
   }
 
   function renderHistory() {
@@ -49,6 +58,16 @@
       list.append(b);
     });
     $('#history').open = S.history.length > 0;
+  }
+
+  function renderSidebar() {
+    const list = $('#sidebarList');
+    list.replaceChildren();
+    S.history.forEach((t, i) => {
+      const b = el('button', 'sidebar-item', t.slice(0, 40));
+      b.onclick = () => { $('#input').value = t; $('#input').focus(); send(t); $('#sidebar').classList.add('hidden'); };
+      list.append(b);
+    });
   }
 
   function showLogin(msg) {
@@ -131,20 +150,21 @@
         case 'status': setStatus(ev.text); break;
         case 'tool': {
           const args = Object.values(ev.args || {}).map(String).join(', ').slice(0, 60);
-          current = el('div', 'step', '\u23F3 ' + ev.label + (args ? ': ' + args : ''));
+          current = el('div', 'step');
+          current.innerHTML = `<summary>` + esc(ev.label) + (args ? ': <code>' + esc(args) + '</code>' : '') + `</summary><details open><pre>` + esc(JSON.stringify(ev.args || {}, null, 2)) + `</pre></details>`;
           steps.append(current); break;
         }
         case 'result': {
           if (!current) break;
           const label = current.textContent.replace('\u23F3 ', '');
           current.className = 'step ' + (ev.ok ? 'ok' : 'err');
-          const d = el('details'); d.append(el('summary', '', (ev.ok ? '\u2713 ' : '\u2717 ') + label), el('pre', '', ev.text));
-          current.replaceChildren(d); break;
+          current.innerHTML = `<summary><span style="color:${ev.ok ? 'var(--success)' : 'var(--danger)'}">${ev.ok ? '\u2713' : '\u2717'}</span> ${label}</summary><details open><pre>` + esc(ev.text) + `</pre></details>`;
+          break;
         }
         case 'token': raw += ev.text; body.innerHTML = fmt(raw); break;
         case 'confirm': confirmCard(a, ev); break;
         case 'final': {
-          body.innerHTML = fmt(ev.text);
+          body.innerHTML = fmt(raw || ev.text);
           addHistory(text);
           if (ev.files && ev.files.length) {
             const row = el('div', 'files');
@@ -179,51 +199,6 @@
     }
   }
 
-  // Voice input via Web Speech API (Safari dictation fallback)
-  function initVoice() {
-    const mic = $('#mic');
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      mic.style.display = 'none';
-      return;
-    }
-    S.recognition = new SpeechRecognition();
-    S.recognition.continuous = false;
-    S.recognition.interimResults = false;
-    S.recognition.lang = 'en-US';
-    S.recognition.onresult = (event) => {
-      const transcript = event.results[0][0].transcript;
-      $('#input').value = transcript;
-      mic.classList.remove('listening');
-      S.mic = false;
-      send(transcript);
-    };
-    S.recognition.onerror = () => {
-      mic.classList.remove('listening');
-      S.mic = false;
-    };
-    S.recognition.onend = () => {
-      mic.classList.remove('listening');
-      S.mic = false;
-    };
-    mic.onclick = () => {
-      if (S.mic) {
-        S.recognition.stop();
-        mic.classList.remove('listening');
-        S.mic = false;
-      } else {
-        try {
-          S.recognition.start();
-          mic.classList.add('listening');
-          S.mic = true;
-        } catch (e) {
-          mic.classList.remove('listening');
-          S.mic = false;
-        }
-      }
-    };
-  }
-
   const quickChips = [
     ['\u26A1 Battery', 'What is my battery percentage?', true],
     ['\uD83D\uDD0A Volume', 'Set volume to 50', false],
@@ -242,9 +217,57 @@
   });
 
   const input = $('#input');
-  input.addEventListener('input', () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 140) + 'px'; });
+  input.addEventListener('input', () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 120) + 'px'; });
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('#composer').requestSubmit(); } });
   $('#composer').addEventListener('submit', (e) => { e.preventDefault(); const t = input.value; input.value = ''; input.style.height = 'auto'; send(t); });
+
+  // File upload
+  const fileInput = $('#fileInput');
+  $('#fileBtn').onclick = () => fileInput.click();
+  fileInput.addEventListener('change', async (e) => {
+    const files = Array.from(fileInput.files || []);
+    if (!files.length) return;
+    S.uploads.push(...files);
+    fileInput.value = '';
+    for (const f of files) {
+      bubble('user', `<div style="margin-bottom:8px;"><strong>\uD83D\uDCCE ${esc(f.name)}</strong> (${Math.round(f.size / 1024)} KB)</div>`);
+      // Upload file to server
+      const formData = new FormData();
+      formData.append('file', f);
+      try {
+        const r = await api('/api/upload', { method: 'POST', body: formData });
+        const j = await r.json();
+        bubble('note', 'Uploaded: <code>' + esc(j.path) + '</code>');
+      } catch (err) {
+        bubble('err', 'Upload failed: ' + err.message);
+      }
+    }
+  });
+
+  // Voice input
+  function initVoice() {
+    const mic = $('#micBtn');
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) { mic.style.display = 'none'; return; }
+    S.recognition = new SpeechRecognition();
+    S.recognition.continuous = false;
+    S.recognition.interimResults = false;
+    S.recognition.lang = 'en-US';
+    S.recognition.onresult = (event) => {
+      const transcript = event.results[0][0].transcript;
+      $('#input').value = transcript;
+      mic.classList.remove('listening');
+      S.mic = false;
+      send(transcript);
+    };
+    S.recognition.onerror = () => { mic.classList.remove('listening'); S.mic = false; };
+    S.recognition.onend = () => { mic.classList.remove('listening'); S.mic = false; };
+    mic.onclick = () => {
+      if (S.mic) { S.recognition.stop(); mic.classList.remove('listening'); S.mic = false; }
+      else { try { S.recognition.start(); mic.classList.add('listening'); S.mic = true; } catch (e) { mic.classList.remove('listening'); S.mic = false; } }
+    };
+  }
+
   $('#loginform').addEventListener('submit', (e) => { e.preventDefault(); S.token = $('#token').value.trim(); localStorage.setItem('token', S.token); connect(); });
   $('#close').onclick = () => $('#modal').classList.add('hidden');
   $('#newchat').onclick = async () => {
@@ -252,10 +275,12 @@
     try { await api('/api/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session_id: S.sid }) }); } catch (_) { /* ignore */ }
     S.sid = uid(); localStorage.setItem('sid', S.sid); log.replaceChildren(); bubble('note', 'New conversation');
   };
+  $('#sidebarBtn').onclick = () => $('#sidebar').classList.toggle('hidden');
+  $('#newchatSidebar').onclick = $('#newchat').onclick;
 
-  bubble('note', 'Tip: tap the mic on the iOS keyboard to dictate, or use the voice button below.');
+  bubble('note', 'Tip: tap the mic button or iOS keyboard to dictate. Attach files with the paperclip icon.');
   connect();
   initVoice();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
-  try { const h = JSON.parse(localStorage.getItem('history') || '[]'); S.history = h; renderHistory(); } catch (_) { /* ignore */ }
+  try { const h = JSON.parse(localStorage.getItem('history') || '[]'); S.history = h; renderHistory(); renderSidebar(); } catch (_) { /* ignore */ }
 })();
