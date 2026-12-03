@@ -1,0 +1,14 @@
+{
+  "servers": {
+    "filesystem": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "~/AgentWorkspace"],
+      "env": {}
+    },
+    "macos": {
+      "command": "python",
+      "args": ["mcp_servers/macos_tools.py"],
+      "env": {}
+    }
+  }
+}

@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from .agent import Agent, SessionStore
 from .config import ROOT, settings
 from .llm import ollama, classify_intent
+from .mcp_bridge import mcp_bridge
 from .safety import ToolError, resolve_confirmation, resolve_safe
 from .tools.browser import BROWSER
 
@@ -109,6 +110,8 @@ async def _startup() -> None:
     if len(settings.token) < 12 or settings.token == "change-me":
         raise RuntimeError("Set a strong APP_TOKEN in .env (run ./setup.sh)")
     _reaper_task = asyncio.create_task(_reaper())
+    if settings.enable_mcp:
+        await mcp_bridge.initialize()
 
 
 @app.on_event("shutdown")
@@ -116,6 +119,8 @@ async def _shutdown() -> None:
     if _reaper_task:
         _reaper_task.cancel()
     await BROWSER.close()
+    if settings.enable_mcp:
+        await mcp_bridge.shutdown()
 
 
 @app.middleware("http")

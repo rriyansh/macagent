@@ -12,6 +12,7 @@ from typing import Any, AsyncIterator
 
 from .config import settings
 from .llm import OllamaError, ollama
+from .mcp_bridge import mcp_bridge
 from .safety import ToolError
 from .tools import TOOLS
 from .tools.base import Tool
@@ -264,6 +265,10 @@ async def _execute(tool: Tool, args: dict[str, Any]) -> str:
 async def _execute_parallel(tool_calls: list[ToolCall], tools_map: dict[str, Tool]) -> list[tuple[str, str, str, dict[str, Any]]]:
     """Execute multiple tool calls in parallel. Returns list of (call_id, name, observation, args)."""
     async def run_one(call: ToolCall) -> tuple[str, str, str, dict[str, Any]]:
+        # MCP tool calls route to mcp_bridge
+        if call.name.startswith("mcp_"):
+            obs = await mcp_bridge.call_tool(call.name, call.arguments)
+            return call.call_id or call.name, call.name, obs, call.arguments
         tool = tools_map.get(call.name)
         if tool is None:
             return call.call_id or call.name, call.name, f"ERROR: unknown tool '{call.name}'. Available: {', '.join(TOOLS)}", {}
@@ -301,6 +306,10 @@ class Agent:
                 content, native_raw, streamed = "", [], 0
                 try:
                     schemas = [t.schema() for t in TOOLS.values()] if self.native else None
+                    if settings.enable_mcp:
+                        mcp_tools = await mcp_bridge.get_tools()
+                        if mcp_tools:
+                            schemas = (schemas or []) + mcp_tools
                     async for chunk in ollama.route_and_stream(messages, user_text, schemas):
                         msg = chunk.get("message") or {}
                         native_raw.extend(msg.get("tool_calls") or [])

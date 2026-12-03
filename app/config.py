@@ -50,6 +50,7 @@ class Settings:
     ollama_keep_alive: str = "30m"
     ollama_base_url: str = "http://localhost:11434"
     max_history_turns: int = 8
+    enable_mcp: bool = False
 
     @property
     def downloads(self) -> Path:
@@ -99,6 +100,7 @@ def load() -> Settings:
         ollama_keep_alive=_env("OLLAMA_KEEP_ALIVE", "30m"),
         ollama_base_url=_env("OLLAMA_BASE_URL", "http://localhost:11434"),
         max_history_turns=int(_env("MAX_HISTORY_TURNS", "8")),
+        enable_mcp=_env("ENABLE_MCP", "false").lower() in {"1", "true", "yes"},
     )
 
 
