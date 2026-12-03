@@ -42,6 +42,11 @@ class Settings:
     max_download_mb: int = 150
     max_sessions: int = 16
     app_control: bool = True
+    ollama_fast_model: str = "llama3.2:3b"
+    ollama_reasoning_model: str = "llama2:7b"
+    ollama_keep_alive: str = "30m"
+    ollama_base_url: str = "http://localhost:11434"
+    max_history_turns: int = 8
 
     @property
     def downloads(self) -> Path:
@@ -83,6 +88,11 @@ def load() -> Settings:
         brave_profile=_path(_env("BRAVE_PROFILE", "~/.macagent-brave-profile")),
         brave_headless=_env("BRAVE_HEADLESS", "true").lower() in {"1", "true", "yes"},
         app_control=_env("APP_CONTROL", "true").lower() in {"1", "true", "yes"},
+        ollama_fast_model=_env("OLLAMA_FAST_MODEL", "llama3.2:3b"),
+        ollama_reasoning_model=_env("OLLAMA_REASONING_MODEL", "llama2:7b"),
+        ollama_keep_alive=_env("OLLAMA_KEEP_ALIVE", "30m"),
+        ollama_base_url=_env("OLLAMA_BASE_URL", "http://localhost:11434"),
+        max_history_turns=int(_env("MAX_HISTORY_TURNS", "8")),
     )
 
 
