@@ -221,10 +221,11 @@ async def chat(body: ChatIn, request: Request) -> StreamingResponse:
             try:
                 async for event in gen:
                     try:
-                        if request.is_disconnected():
-                            break
+                        disconnected = await request.is_disconnected()
                     except Exception:
-                        pass
+                        disconnected = False
+                    if disconnected:
+                        break
                     yield f"data: {json.dumps(event)}\n\n"
             finally:
                 try:
