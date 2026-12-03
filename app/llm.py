@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, AsyncIterator
 
 import httpx
@@ -12,29 +13,65 @@ class OllamaError(RuntimeError):
     pass
 
 
+INTENT_KEYWORDS = {
+    "reasoning": [
+        "summarize", "summary", "plan", "explain", "analyze", "compare", "review",
+        "write", "draft", "compose", "create", "design", "architect", "reason",
+        "think about", "evaluate", "critique", "translate", "rewrite",
+        "step by step", "walk through", "break down", "outline", "strategy",
+    ],
+    "fast": [
+        "open", "launch", "quit", "close", "focus", "battery", "volume", "brightness",
+        "clipboard", "screenshot", "list apps", "running apps", "system info",
+        "toggle", "set", "get", "read", "status", "now playing", "play", "pause",
+        "next", "previous", "lock", "sleep", "wifi", "bluetooth", "dark mode",
+    ],
+}
+
+
+def classify_intent(message: str) -> str:
+    """Classify a user message as 'fast' or 'reasoning' based on keywords."""
+    low = message.lower()
+    fast_hits = sum(1 for kw in INTENT_KEYWORDS["fast"] if kw in low)
+    reasoning_hits = sum(1 for kw in INTENT_KEYWORDS["reasoning"] if kw in low)
+    if reasoning_hits > fast_hits:
+        return "reasoning"
+    return "fast"
+
+
 class OllamaClient:
     def __init__(self) -> None:
-        self._http = httpx.AsyncClient(base_url=settings.ollama_url, timeout=httpx.Timeout(10.0, read=300.0))
+        self._http = httpx.AsyncClient(
+            base_url=settings.ollama_base_url, timeout=httpx.Timeout(10.0, read=300.0)
+        )
+        self._native = True
 
-    def _options(self, num_predict: int | None = None) -> dict[str, Any]:
+    def _options(self, model: str, num_predict: int | None = None) -> dict[str, Any]:
+        is_reasoning = model == settings.ollama_reasoning_model
         return {
+            "model": model,
             "num_ctx": settings.num_ctx,
             "num_thread": settings.num_thread,
             "num_predict": num_predict or settings.num_predict,
-            "temperature": 0.1,
+            "temperature": 0.1 if is_reasoning else 0.3,
             "top_p": 0.9,
             "repeat_penalty": 1.05,
+            "keep_alive": settings.ollama_keep_alive,
         }
 
     async def chat_stream(
-        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None = None
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None = None,
+        model: str | None = None,
     ) -> AsyncIterator[dict[str, Any]]:
+        model = model or settings.model
         payload: dict[str, Any] = {
-            "model": settings.model,
+            "model": model,
             "messages": messages,
             "stream": True,
-            "keep_alive": settings.keep_alive,
-            "options": self._options(),
+            "keep_alive": settings.ollama_keep_alive,
+            "options": self._options(model),
         }
         if tools:
             payload["tools"] = tools
@@ -50,31 +87,58 @@ class OllamaClient:
                         raise OllamaError(str(data["error"]))
                     yield data
         except httpx.ConnectError as exc:
-            raise OllamaError(f"Ollama is not reachable at {settings.ollama_url}") from exc
+            raise OllamaError(f"Ollama is not reachable at {settings.ollama_base_url}") from exc
 
-    async def complete(self, prompt: str, system: str, max_tokens: int = 300) -> str:
+    async def complete(
+        self, prompt: str, system: str, max_tokens: int = 300, model: str | None = None
+    ) -> str:
+        model = model or settings.model
         payload = {
-            "model": settings.model,
-            "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+            "model": model,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": prompt},
+            ],
             "stream": False,
-            "keep_alive": settings.keep_alive,
-            "options": self._options(max_tokens),
+            "keep_alive": settings.ollama_keep_alive,
+            "options": self._options(model, max_tokens),
         }
         try:
             resp = await self._http.post("/api/chat", json=payload)
         except httpx.ConnectError as exc:
-            raise OllamaError(f"Ollama is not reachable at {settings.ollama_url}") from exc
+            raise OllamaError(f"Ollama is not reachable at {settings.ollama_base_url}") from exc
         if resp.status_code != 200:
             raise OllamaError(resp.text[:300])
         return (resp.json().get("message", {}).get("content") or "").strip()
 
-    async def model_ready(self) -> bool:
+    async def model_ready(self, model: str | None = None) -> bool:
+        model = model or settings.model
         try:
             resp = await self._http.get("/api/tags", timeout=3.0)
             names = {m.get("name", "") for m in resp.json().get("models", [])}
         except (httpx.HTTPError, ValueError):
             return False
-        return settings.model in names or f"{settings.model}:latest" in names
+        return model in names or f"{model}:latest" in names
+
+    async def warm_up(self) -> None:
+        """Call /api/generate with empty prompt on both models so first user request is fast."""
+        for model in {settings.ollama_fast_model, settings.ollama_reasoning_model, settings.model}:
+            if not await self.model_ready(model):
+                continue
+            try:
+                await self.complete("", "You are a helpful assistant.", max_tokens=1, model=model)
+            except OllamaError:
+                pass
+
+    async def route_and_stream(
+        self, messages: list[dict[str, Any]], user_message: str,
+        tools: list[dict[str, Any]] | None = None,
+    ) -> AsyncIterator[dict[str, Any]]:
+        """Route to fast or reasoning model based on intent classification."""
+        intent = classify_intent(user_message)
+        model = settings.ollama_reasoning_model if intent == "reasoning" else settings.ollama_fast_model
+        async for chunk in self.chat_stream(messages, tools, model=model):
+            yield chunk
 
 
 ollama = OllamaClient()
