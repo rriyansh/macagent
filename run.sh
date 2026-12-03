@@ -40,6 +40,30 @@ echo "Configured model: $MODEL"
 if [ "$RAM_GB" -le 8 ] && [ "$MODEL" != "qwen3:4b" ] && [ "$MODEL" != "llama3.2:3b" ]; then
   echo "WARNING: $MODEL may be too large for 8GB RAM. Consider: ollama pull qwen3:4b" >&2
 fi
+
+# --- Instant Access Token: generate on first run, print to console ---
+TOKEN_DIR="$HOME/.macagent"
+TOKEN_HASH_FILE="$TOKEN_DIR/token.hash"
+mkdir -p "$TOKEN_DIR"
+CURRENT_TOKEN="$(cfg APP_TOKEN)"
+if [ -z "$CURRENT_TOKEN" ] || [ "$CURRENT_TOKEN" = "change-me" ]; then
+  GENERATED_TOKEN="$(openssl rand -hex 32)"
+  # Store SHA-256 hash for verification
+  echo -n "$GENERATED_TOKEN" | shasum -a 256 | awk '{print $1}' > "$TOKEN_HASH_FILE"
+  echo ""
+  echo "═══════════════════════════════════════════════════════════════"
+  echo "  MacAgent Access Token (COPY THIS — printed only once):"
+  echo ""
+  echo "  $GENERATED_TOKEN"
+  echo ""
+  echo "  Expires: 30 days"
+  echo "  Use:   Authorization: Bearer $GENERATED_TOKEN"
+  echo "  Refresh: ./run.sh token-refresh"
+  echo "═══════════════════════════════════════════════════════════════"
+  echo ""
+else
+  echo "Access token: (stored in .env)"
+fi
 mkdir -p logs
 # shellcheck disable=SC1091
 source .venv/bin/activate
@@ -184,5 +208,26 @@ PLIST
 
   start-daemon)
     exec caffeinate -dims python -m uvicorn app.main:app --host "$BIND_HOST" --port "$PORT" --log-level warning
+    ;;
+
+  token-refresh)
+    GENERATED_TOKEN="$(openssl rand -hex 32)"
+    TOKEN_HASH_FILE="$HOME/.macagent/token.hash"
+    echo -n "$GENERATED_TOKEN" | shasum -a 256 | awk '{print $1}' > "$TOKEN_HASH_FILE"
+    echo ""
+    echo "═══════════════════════════════════════════════════════════════"
+    echo "  New MacAgent Access Token (COPY THIS — printed only once):"
+    echo ""
+    echo "  $GENERATED_TOKEN"
+    echo ""
+    echo "  Expires: 30 days"
+    echo "  Use:   Authorization: Bearer $GENERATED_TOKEN"
+    echo "═══════════════════════════════════════════════════════════════"
+    echo ""
+    ;;
+
+  *)
+    echo "Usage: ./run.sh [login|test|install-daemon|uninstall-daemon|status|start-daemon|token-refresh]"
+    exit 1
     ;;
 esac

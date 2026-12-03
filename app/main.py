@@ -5,6 +5,7 @@ import heapq
 import hmac
 import json
 import shutil
+import secrets
 import time
 from typing import AsyncIterator, Any
 
@@ -273,6 +274,55 @@ async def reset(body: ResetIn) -> dict[str, bool]:
 @app.post("/api/confirm", dependencies=[Depends(require_auth)])
 async def confirm(body: ConfirmIn) -> dict[str, str]:
     return {"message": await resolve_confirmation(body.id, body.approve)}
+
+
+@app.get("/api/token", dependencies=[Depends(require_auth)])
+async def get_token(request: Request) -> dict[str, object]:
+    """Return masked token info; refresh=true regenerates and returns full token."""
+    refresh = request.query_params.get("refresh", "false").lower() == "true"
+    current = settings.token
+    masked = current[:4] + "…" + current[-4:] if len(current) > 8 else "****"
+    if refresh:
+        new_token = secrets.token_hex(32)
+        # Update .env file
+        env_path = ROOT / ".env"
+        lines = env_path.read_text().splitlines() if env_path.is_file() else []
+        new_lines = []
+        found = False
+        for line in lines:
+            if line.startswith("APP_TOKEN="):
+                new_lines.append(f'APP_TOKEN={new_token}')
+                found = True
+            else:
+                new_lines.append(line)
+        if not found:
+            new_lines.append(f'APP_TOKEN={new_token}')
+        env_path.write_text("\n".join(new_lines) + "\n")
+        # Update settings token
+        settings.token = new_token  # type: ignore[assignment]
+        return {"ok": True, "token": new_token, "message": "Token refreshed. Update your clients."}
+    return {"ok": True, "token_masked": masked, "ttl_days": 30}
+
+
+@app.post("/api/token/refresh", dependencies=[Depends(require_auth)])
+async def refresh_token() -> dict[str, object]:
+    """Generate a new access token and return it."""
+    new_token = secrets.token_hex(32)
+    env_path = ROOT / ".env"
+    lines = env_path.read_text().splitlines() if env_path.is_file() else []
+    new_lines = []
+    found = False
+    for line in lines:
+        if line.startswith("APP_TOKEN="):
+            new_lines.append(f'APP_TOKEN={new_token}')
+            found = True
+        else:
+            new_lines.append(line)
+    if not found:
+        new_lines.append(f'APP_TOKEN={new_token}')
+    env_path.write_text("\n".join(new_lines) + "\n")
+    settings.token = new_token  # type: ignore[assignment]
+    return {"ok": True, "token": new_token, "message": "Token refreshed. Print this — it won't be shown again."}
 
 
 @app.post("/api/tools/refresh_apps", dependencies=[Depends(require_auth)])
