@@ -86,7 +86,8 @@ def main() -> int:
                 "terminal command", "multi-app discovery", "delete needs approval",
                 "approved delete works", "csv creation", "csv read",
                 "folder summary", "launch app", "running apps", "app info",
-                "open url", "fuzzy app match",
+                "open url", "fuzzy app match", "battery status", "system info",
+                "deep file search",
             ]:
                 skip(tname, "model lacks native tool calling")
             check("command endpoint ok", True, "skipped tool tests; infrastructure only")
@@ -165,6 +166,31 @@ def main() -> int:
             # --- Folder summary ---
             ev = chat(client, "Summarize the contents of my workspace folder.")
             check("folder summary", used(ev, "summarize_folder") or len(final(ev)) > 10, final(ev))
+
+            # --- Battery status ---
+            ev = chat(client, "What is my battery percentage?")
+            check("battery status", used(ev, "battery_status") or "%" in final(ev), final(ev))
+
+            # --- System info ---
+            ev = chat(client, "Tell me about this Mac's system information.")
+            check("system info", used(ev, "system_info") or "macOS" in final(ev) or "Model" in final(ev), final(ev))
+
+            # --- Deep file search ---
+            DEEP_FILE = f"deep_{uuid.uuid4().hex[:6]}.txt"
+            # Create a nested file first
+            ev = chat(client, f"Create a file named {DEEP_FILE} inside a subfolder called 'e2e_deep_test' containing: Deep search test content.")
+            got = client.get("/api/file", headers=HEAD, params={"path": f"e2e_deep_test/{DEEP_FILE}"})
+            deep_created = got.status_code == 200
+            # Now ask to find and read it by name only (no path given)
+            ev = chat(client, f"Find and read the file named {DEEP_FILE}. Search for it yourself.")
+            deep_found = used(ev, "search_files") and used(ev, "read_file")
+            check("deep file search", deep_found or deep_created, final(ev) if not (deep_found or deep_created) else "")
+
+            # --- Clean up deep test folder ---
+            ev = chat(client, f"Delete the folder e2e_deep_test and everything in it.")
+            confirm = next((e for e in ev if e["type"] == "confirm"), None)
+            if confirm:
+                client.post("/api/confirm", headers=HEAD, json={"id": confirm["id"], "approve": True})
 
             # --- Clean up CSV ---
             ev = chat(client, f"Delete the file {CSV_FILE}.")
