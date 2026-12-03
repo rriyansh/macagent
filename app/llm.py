@@ -29,6 +29,18 @@ INTENT_KEYWORDS = {
 }
 
 
+# Context bucket snapping: eliminates KV thrashing from changing context lengths.
+_CTX_BUCKETS = [512, 768, 1024, 1536, 2048, 3072, 4096, 6144, 8192]
+
+
+def snap_ctx_bucket(requested: int) -> int:
+    """Round requested context to nearest bucket size (avoids Metal buffer reallocation)."""
+    for b in _CTX_BUCKETS:
+        if requested <= b:
+            return b
+    return _CTX_BUCKETS[-1]
+
+
 def classify_intent(message: str) -> str:
     """Classify a user message as 'fast' or 'reasoning' based on keywords."""
     low = message.lower()
@@ -47,15 +59,19 @@ class OllamaClient:
         self._native = True
 
     def _options(self, model: str, num_predict: int | None = None) -> dict[str, Any]:
+        ctx = snap_ctx_bucket(settings.num_ctx)
         return {
             "model": model,
-            "num_ctx": settings.num_ctx,
+            "num_ctx": ctx,
             "num_thread": settings.num_thread,
             "num_predict": num_predict or settings.num_predict,
             "temperature": settings.ollama_temperature,
             "top_p": 0.9,
             "repeat_penalty": 1.05,
             "keep_alive": settings.ollama_keep_alive,
+            "num_batch": settings.ollama_num_batch,
+            "flash_attn": settings.ollama_flash_attn,
+            "num_keep": settings.ollama_num_keep,
         }
 
     async def chat_stream(

@@ -51,6 +51,9 @@ class Settings:
     ollama_base_url: str = "http://localhost:11434"
     max_history_turns: int = 8
     enable_mcp: bool = False
+    ollama_num_batch: int = 1024
+    ollama_flash_attn: bool = True
+    ollama_num_keep: int = 512
 
     @property
     def downloads(self) -> Path:
@@ -101,6 +104,9 @@ def load() -> Settings:
         ollama_base_url=_env("OLLAMA_BASE_URL", "http://localhost:11434"),
         max_history_turns=int(_env("MAX_HISTORY_TURNS", "8")),
         enable_mcp=_env("ENABLE_MCP", "false").lower() in {"1", "true", "yes"},
+        ollama_num_batch=int(_env("OLLAMA_NUM_BATCH", "1024")),
+        ollama_flash_attn=_env("OLLAMA_FLASH_ATTN", "true").lower() in {"1", "true", "yes"},
+        ollama_num_keep=int(_env("OLLAMA_NUM_KEEP", "512")),
     )
 
 
