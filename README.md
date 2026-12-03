@@ -11,7 +11,7 @@ Design details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 ```bash
 git clone <your-repo-url> macagent && cd macagent
 python3 make_icons.py   # creates the PWA icons
-./setup.sh              # Homebrew deps, venv, .env with a random token, pulls llama2:7b
+./setup.sh              # Homebrew deps, venv, .env with a random token, pulls llama3.2:3b
 ```
 
 ## Required macOS permissions
@@ -100,14 +100,34 @@ Ask the agent (by voice or text) to control any installed app, e.g.:
 - "Click the File menu in TextEdit."
 - "Take a screenshot."
 
-System-critical processes are protected and cannot be quit. Destructive AppleScript is blocked.
+### Enhanced macOS app control
+
+The agent now discovers all installed `.app` bundles with full metadata (bundle ID, version, category, running status) and supports:
+
+- **`list_apps`** — plain-text list of installed apps (optionally filtered by name/category)
+- **`list_apps_json`** — structured JSON with running status for programmatic use
+- **`launch_app`** — launch any app with retry + process verification (e.g. "open Notes", "launch Chrome")
+- **`focus_app`** — bring an app to the foreground
+- **`quit_app`** — quit an app (system-critical processes protected)
+- **`get_running_apps`** — list currently running user applications
+- **`app_info`** — detailed info about a specific app (bundle ID, version, path, running status)
+- **`type_text`** / **`hotkey`** — keystrokes and keyboard shortcuts via System Events
+- **`click_menu`** — menu bar navigation via UI scripting
+- **`get_windows`** — list an app's open windows
+- **`screenshot_app`** — screen capture
+- **`open_url`** — open a URL in the default browser or a specific app
+- **`run_applescript`** — run AppleScript (destructive commands blocked)
+
+App name matching is fuzzy: "notes", "notes.app", "chrome", "vscode" all resolve to the correct `.app` bundle.
+
+System-critical processes (loginwindow, Dock, Finder, WindowServer, kernel_task, etc.) can never be quit. Destructive AppleScript is blocked.
 
 ## Configuration (`.env`)
 
 | Key | Default | Notes |
 |---|---|---|
 | `APP_TOKEN` | generated | 12+ chars required |
-| `OLLAMA_MODEL` | `llama2:7b` | or `llama3.2:3b`, `qwen2.5:3b` |
+| `OLLAMA_MODEL` | `llama3.2:3b` | or `llama2:7b`, `qwen2.5:3b` |
 | `NUM_THREAD` / `NUM_CTX` | 4 / 4096 | lower threads if the fans spin up |
 | `WORKSPACE` | `~/AgentWorkspace` | the only writable area |
 | `READ_ROOTS` | Documents, Desktop, Downloads | read-only extras |
