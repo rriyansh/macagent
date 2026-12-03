@@ -93,15 +93,6 @@ def _rate_limit(ip: str, tool: str | None = None) -> bool:
     return True
 
 
-@app.middleware("http")
-async def _rate_limit_middleware(request: Request, call_next):
-    ip = request.client.host if request.client else "unknown"
-    if not _rate_limit(ip):
-        from fastapi.responses import JSONResponse
-        return JSONResponse({"error": "rate limited"}, status_code=429, headers={"Retry-After": "60"})
-    return await call_next(request)
-
-
 async def _reaper() -> None:
     while True:
         await asyncio.sleep(60)
@@ -133,6 +124,15 @@ async def security_headers(request: Request, call_next):  # type: ignore[no-unty
         "style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'"
     )
     return response
+
+
+@app.middleware("http")
+async def _rate_limit_middleware(request: Request, call_next):
+    ip = request.client.host if request.client else "unknown"
+    if not _rate_limit(ip):
+        from fastapi.responses import JSONResponse
+        return JSONResponse({"error": "rate limited"}, status_code=429, headers={"Retry-After": "60"})
+    return await call_next(request)
 
 
 async def require_auth(request: Request) -> None:
