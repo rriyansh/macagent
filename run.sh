@@ -9,6 +9,19 @@ cfg() { grep -E "^$1=" .env | tail -1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$/
 PORT="$(cfg PORT)"; PORT="${PORT:-8765}"
 MODEL="$(cfg OLLAMA_MODEL)"; MODEL="${MODEL:-llama3.2:3b}"
 OLLAMA_URL="$(cfg OLLAMA_URL)"; OLLAMA_URL="${OLLAMA_URL:-http://localhost:11434}"
+
+# --- Port conflict detection: kill existing process on PORT or exit with clear message ---
+if lsof -ti:"$PORT" >/dev/null 2>&1; then
+  echo "Port $PORT is already in use. Killing existing process..."
+  lsof -ti:"$PORT" | xargs -r kill -9 2>/dev/null
+  sleep 1
+  if lsof -ti:"$PORT" >/dev/null 2>&1; then
+    echo "ERROR: Could not free port $PORT. Another process may be using it." >&2
+    echo "       Run: lsof -ti:$PORT | xargs kill -9" >&2
+    exit 1
+  fi
+  echo "Port $PORT freed."
+fi
 mkdir -p logs
 # shellcheck disable=SC1091
 source .venv/bin/activate
