@@ -1,8 +1,7 @@
-
 (() => {
   const $ = (s) => document.querySelector(s);
   const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36));
-  const S = { token: localStorage.getItem('token') || '', sid: localStorage.getItem('sid') || uid(), busy: false };
+  const S = { token: localStorage.getItem('token') || '', sid: localStorage.getItem('sid') || uid(), busy: false, history: [] };
   localStorage.setItem('sid', S.sid);
 
   const esc = (t) => t.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
@@ -16,6 +15,14 @@
   const scroll = () => { log.scrollTop = log.scrollHeight; };
   const setStatus = (t) => { $('#status').textContent = t; };
   const setDot = (c) => { $('#dot').className = 'dot ' + c; };
+  const setConn = (connected) => {
+    const bar = $('#connBar');
+    const dot = $('#connDot');
+    const text = $('#connText');
+    bar.classList.toggle('hidden', !connected);
+    if (connected) { dot.className = 'dot ok'; text.textContent = 'Connected to Mac'; }
+    else { dot.className = 'dot bad'; text.textContent = 'Mac offline'; }
+  };
 
   function bubble(kind, html) {
     const b = el('div', 'msg ' + kind);
@@ -25,10 +32,30 @@
     return b;
   }
 
+  function addHistory(text) {
+    if (!text) return;
+    S.history.unshift(text);
+    S.history = S.history.slice(0, 20);
+    localStorage.setItem('history', JSON.stringify(S.history));
+    renderHistory();
+  }
+
+  function renderHistory() {
+    const list = $('#historylist');
+    list.replaceChildren();
+    S.history.forEach((t) => {
+      const b = el('button', '', t.slice(0, 60) + (t.length > 60 ? '\u2026' : ''));
+      b.onclick = () => { $('#input').value = t; $('#input').focus(); send(t); };
+      list.append(b);
+    });
+    $('#history').open = S.history.length > 0;
+  }
+
   function showLogin(msg) {
     $('#loginmsg').textContent = msg || '';
     $('#login').classList.remove('hidden');
     setDot('bad');
+    setConn(false);
   }
 
   async function api(path, opts = {}) {
@@ -41,11 +68,14 @@
   async function connect() {
     if (!S.token) return showLogin();
     try {
-      const j = await (await api('/api/ping')).json();
+      const r = await api('/api/ping');
+      const j = await r.json();
       $('#login').classList.add('hidden');
       setDot(j.model_ready ? 'ok' : 'warn');
+      setConn(true);
       if (!j.model_ready) bubble('note', 'Model ' + j.model + ' is not downloaded on the Mac yet.');
     } catch (e) {
+      setConn(false);
       if (e.message !== 'unauthorized' && e.message !== 'locked') { showLogin('Cannot reach the Mac'); }
     }
   }
@@ -115,6 +145,7 @@
         case 'confirm': confirmCard(a, ev); break;
         case 'final': {
           body.innerHTML = fmt(ev.text);
+          addHistory(text);
           if (ev.files && ev.files.length) {
             const row = el('div', 'files');
             ev.files.forEach((p) => { const b = el('button', '', '\uD83D\uDCC4 ' + p.split('/').pop()); b.onclick = () => openFile(p); row.append(b); });
@@ -141,21 +172,26 @@
         }
       }
     } catch (e) {
+      setConn(false);
       if (e.message !== 'unauthorized') { a.classList.add('err'); body.textContent = 'Connection lost: ' + e.message; }
     } finally {
       S.busy = false; $('#send').disabled = false; setStatus('idle');
     }
   }
 
-  const chips = [
+  const quickChips = [
+    ['\u26A1 Battery', 'What is my battery percentage?', true],
+    ['\uD83D\uDD0A Volume', 'Set volume to 50', false],
     ['\uD83D\uDCC1 Workspace', 'List the files in my workspace.', true],
     ['\uD83D\uDD0E Search web', 'Search the web for ', false],
     ['\uD83D\uDCDD Summarize', 'Summarize the file ', false],
-    ['\uD83D\uDD0B Mac status', 'Run pmset -g batt and uptime and report battery and load.', true],
-    ['\u2B07\uFE0F Download', 'Download this file: ', false],
+    ['\uD83D\uDCC3 Screenshot', 'Take a screenshot.', true],
+    ['\uD83D\uDD27 Study Mode', 'start Study Mode', true],
+    ['\uD83D\uDCBC Work Mode', 'start Work Mode', true],
+    ['\uD83C\uDF04 Sleep Mode', 'start Sleep Mode', true],
   ];
-  chips.forEach(([label, text, auto]) => {
-    const b = el('button', '', label);
+  quickChips.forEach(([label, text, auto]) => {
+    const b = el('button', auto ? 'primary' : '', label);
     b.onclick = () => { if (auto) send(text); else { const i = $('#input'); i.value = text; i.focus(); } };
     $('#chips').append(b);
   });
@@ -175,4 +211,5 @@
   bubble('note', 'Tip: tap the mic on the iOS keyboard to dictate.');
   connect();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+  try { const h = JSON.parse(localStorage.getItem('history') || '[]'); S.history = h; renderHistory(); } catch (_) { /* ignore */ }
 })();
