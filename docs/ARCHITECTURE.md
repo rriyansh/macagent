@@ -13,17 +13,17 @@
    |-- /api/chat (SSE)  -->  Agent (ReAct loop, 1 task at a time)
    |                           |-- dual-mode parser (native tools + JSON fallback)
    |                           |-- rolling memory + context pruning
-   |                           `-- Ollama http://localhost:11434 (llama2:7b, CPU)
+   |                           `-- Ollama http://localhost:11434 (llama3.2:3b, CPU)
    |-- /api/command      -->  Shortcuts/Siri compatible command endpoint (non-streaming)
    |-- /api/confirm      -->  approval queue (deletes)
    `-- /api/file         -->  sandboxed download/preview
-                                 Tools
-                                 |-- fs: workspace-write, read-roots-read, CSV support, folder summary
-                                 |-- shell: zsh, blocklist, timeout, nice
-                                 |-- browser: Playwright -> Brave (dedicated persistent profile)
-                                 `-- macapps: list/launch/focus/quit/type/hotkey/menu/windows/screenshot
-                                                over ALL installed .app bundles via osascript/System Events/
-                                                open -a (system-critical processes are protected)
+                                  Tools
+                                  |-- fs: workspace-write, read-roots-read, CSV support, folder summary
+                                  |-- shell: zsh, blocklist, timeout, nice
+                                  |-- browser: Playwright -> Brave (dedicated persistent profile)
+                                  `-- macapps: list/list_json/launch/focus/quit/running/info/type/hotkey/menu/windows/screenshot/open_url/applescript
+                                                 over ALL installed .app bundles via osascript/System Events/
+                                                 open -a (system-critical processes are protected)
    caffeinate -ims wraps the server; Ollama keeps one model resident for 10 min.
    ./run.sh test starts uvicorn, polls /api/health until ready, runs e2e, then shuts the server down.
 ```
@@ -32,7 +32,7 @@
 
 | Setting | Value | Why |
 |---|---|---|
-| Model | `llama2:7b` (Q4_K_M, ~3.8 GB) | Default local model; 7B parameter class; fits 16GB RAM; ~3-5 tokens/s on 2019 Intel i7 CPU |
+| Model | `llama3.2:3b` (Q4_K_M, ~1.9 GB) | Default local model; 3B parameter class; fits 16GB RAM easily; ~5-10 tokens/s on 2019 Intel i7 CPU; native tool calling support |
 | `num_ctx` | 4096 | KV-cache and prompt-eval cost grow with context; 4k is enough for tool loops |
 | `num_thread` | 4 | Leaves cores for macOS and Brave, keeps fans/thermals sane (6-core i7: raise to 6 only if cool) |
 | `num_predict` | 768 | Caps runaway generations |
@@ -42,7 +42,7 @@
 
 Additional thermal governance: one agent run at a time (global lock), shell commands run under `nice -n 10`, Brave closes after 5 idle minutes, history pruned to about half the prompt budget, tool output capped (2500 chars).
 
-`llama3.2:3b` and `qwen2.5:3b` also work: set `OLLAMA_MODEL`. Any model that rejects `tools` is detected and the agent switches to text-JSON mode automatically.
+`qwen2.5:3b` and `llama2:7b` also work: set `OLLAMA_MODEL`. `llama2:7b` lacks native tool calling and the agent falls back to text-JSON parsing (slower on CPU). Any model that rejects `tools` is detected and the agent switches to text-JSON mode automatically.
 
 ## Agent engine
 
@@ -54,15 +54,19 @@ Additional thermal governance: one agent run at a time (global lock), shell comm
 
 The agent is no longer limited to Brave. `app/tools/macapps.py` discovers every installed `.app` bundle in `/Applications`, `/System/Applications`, and `~/Applications` (reading `CFBundleName`/`CFBundleIdentifier` from each `Info.plist`) and exposes:
 
-- `list_apps` — enumerate installed apps (optionally filtered by name/bundle id)
-- `launch_app` — `open -a <name>`
+- `list_apps` — enumerate installed apps (optionally filtered by name/bundle id/category)
+- `list_apps_json` — structured JSON with running status for programmatic use
+- `launch_app` — launch any app with retry + process verification (`open -a` + AppleScript fallback)
 - `focus_app` — `tell application <name> to activate`
 - `quit_app` — `tell application <name> to quit`
+- `get_running_apps` — list currently running user applications
+- `app_info` — detailed app info (bundle ID, version, path, running status)
 - `run_applescript` — run AppleScript (destructive commands blocked)
 - `type_text` / `hotkey` — keystrokes via System Events
 - `click_menu` — menu bar navigation via System Events UI scripting
 - `get_windows` — list an app's open windows
 - `screenshot_app` — screen capture via `screencapture`
+- `open_url` — open a URL in the default browser or a specific app
 
 Safety guardrails:
 - System-critical processes (loginwindow, Dock, Finder, SystemUIServer, WindowServer, kernel_task, launchd, spindump, sysdiagnose) can never be quit (`is_protected_app` in `app/safety.py`).
