@@ -142,6 +142,13 @@ async def confirm(body: ConfirmIn) -> dict[str, str]:
     return {"message": await resolve_confirmation(body.id, body.approve)}
 
 
+@app.post("/api/tools/refresh_apps", dependencies=[Depends(require_auth)])
+async def refresh_apps_endpoint() -> dict[str, object]:
+    from .tools.macapps import refresh_apps
+    result = await refresh_apps({})
+    return {"ok": True, "message": result}
+
+
 @app.get("/api/file", dependencies=[Depends(require_auth)])
 async def get_file(path: str) -> FileResponse:
     try:

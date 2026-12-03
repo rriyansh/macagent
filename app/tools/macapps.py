@@ -5,6 +5,7 @@ import json
 import plistlib
 import re
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,10 @@ from .fs import rel
 Args = dict[str, Any]
 
 APP_DIRS = [Path("/Applications"), Path("/System/Applications"), Path.home() / "Applications"]
+APP_CACHE_PATH = Path.home() / ".macagent" / "app_cache.json"
+_APP_CACHE: list[dict[str, str]] | None = None
+_APP_CACHE_TS: float = 0.0
+APP_CACHE_TTL = 300.0
 
 SCRIPT_BLOCK = re.compile(
     r"\b(rm\s|rm -|shred|sudo|doas|mkfs|fdisk|diskutil|shutdown|reboot|halt|"
@@ -93,8 +98,40 @@ def _escape_applescript(value: str) -> str:
     return value.replace("\\", "\\\\").replace('"', '\\"')
 
 
+def _load_app_cache() -> list[dict[str, str]] | None:
+    """Load app cache from disk if it exists and is valid JSON."""
+    try:
+        if APP_CACHE_PATH.is_file():
+            data = json.loads(APP_CACHE_PATH.read_text(encoding="utf-8"))
+            if isinstance(data, list):
+                return data
+    except Exception:
+        pass
+    return None
+
+
+def _save_app_cache(apps: list[dict[str, str]]) -> None:
+    """Persist app cache to disk for cold-start speed."""
+    try:
+        APP_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        APP_CACHE_PATH.write_text(json.dumps(apps, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+
 def _discover_apps() -> list[dict[str, str]]:
-    """Discover all installed .app bundles with detailed metadata."""
+    """Discover all installed .app bundles with detailed metadata (cached, TTL 300s)."""
+    global _APP_CACHE, _APP_CACHE_TS
+    now = time.time()
+    if _APP_CACHE is not None and (now - _APP_CACHE_TS) < APP_CACHE_TTL:
+        return _APP_CACHE
+    # Try disk cache
+    cached = _load_app_cache()
+    if cached is not None and (now - _APP_CACHE_TS) < APP_CACHE_TTL:
+        _APP_CACHE = cached
+        _APP_CACHE_TS = now
+        return _APP_CACHE
+    # Re-discover
     found: dict[str, dict[str, str]] = {}
     for d in APP_DIRS:
         if not d.is_dir():
@@ -123,7 +160,19 @@ def _discover_apps() -> list[dict[str, str]]:
                     "version": version,
                     "category": category,
                 }
-    return sorted(found.values(), key=lambda a: a["name"].lower())
+    _APP_CACHE = sorted(found.values(), key=lambda a: a["name"].lower())
+    _APP_CACHE_TS = now
+    _save_app_cache(_APP_CACHE)
+    return _APP_CACHE
+
+
+async def refresh_apps(a: Args) -> str:
+    """Force refresh the app discovery cache from disk."""
+    global _APP_CACHE, _APP_CACHE_TS
+    _APP_CACHE = None
+    _APP_CACHE_TS = 0.0
+    apps = await asyncio.to_thread(_discover_apps)
+    return f"Refreshed app cache: {len(apps)} applications discovered"
 
 
 async def _run(cmd: list[str], timeout: int = 30) -> tuple[int, str, str]:
@@ -551,4 +600,5 @@ TOOLS = [
     Tool("open_url", "open a URL in the default browser or a specific app", {"url": prop("string", "URL to open"), "app": prop("string", "optional app to open URL in")}, ("url",), "opening URL", _guarded(open_url)),
     Tool("battery_status", "get current battery percentage and charging state", {}, (), "checking battery", _guarded(battery_status)),
     Tool("system_info", "get macOS system information (version, model, processor, memory)", {}, (), "getting system info", _guarded(system_info)),
+    Tool("refresh_apps", "force refresh the app discovery cache from disk", {}, (), "refreshing app cache", _guarded(refresh_apps)),
 ]
