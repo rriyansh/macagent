@@ -275,6 +275,11 @@ async def _execute_parallel(tool_calls: list[ToolCall], tools_map: dict[str, Too
         args, err = coerce_args(tool, call.arguments)
         if err:
             return call.call_id or call.name, call.name, f"ERROR: {err}", {}
+        # High-risk tools require iPhone approval before execution
+        if tool.risk_level == "high":
+            from .safety import queue_confirmation
+            cid = queue_confirmation(f"Execute {tool.name}?", lambda: _execute(tool, args))
+            return call.call_id or call.name, call.name, f"CONFIRMATION_REQUIRED:{cid}:{tool.name} requires your approval", args
         obs = await _execute(tool, args)
         if obs.startswith("CONFIRMATION_REQUIRED:"):
             _, cid, desc = obs.split(":", 2)

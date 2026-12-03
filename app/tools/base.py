@@ -17,6 +17,8 @@ class Tool:
     required: tuple[str, ...]
     label: str
     run: Callable[[dict[str, Any]], Awaitable[str]]
+    risk_level: str = "low"
+    timeout_s: int = 10
 
     @property
     def parameters(self) -> dict[str, Any]:
