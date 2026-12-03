@@ -875,6 +875,82 @@ async def network_status(a: Args) -> str:
     return "\n".join(result_lines) if result_lines else "no network interfaces found"
 
 
+async def window_tile_left(a: Args) -> str:
+    """Tile the front window to the left half of the screen."""
+    source = ('tell application "System Events" to tell (first process whose frontmost is true) '
+              'to set position of window 1 to {0, 0} and size of window 1 to {960, 1080}')
+    code, out, err = await _osascript(source)
+    if code != 0:
+        raise ToolError(f"failed to tile window left: {err.strip() or out.strip()}")
+    return "Window tiled left"
+
+
+async def window_tile_right(a: Args) -> str:
+    """Tile the front window to the right half of the screen."""
+    source = ('tell application "System Events" to tell (first process whose frontmost is true) '
+              'to set position of window 1 to {960, 0} and size of window 1 to {960, 1080}')
+    code, out, err = await _osascript(source)
+    if code != 0:
+        raise ToolError(f"failed to tile window right: {err.strip() or out.strip()}")
+    return "Window tiled right"
+
+
+async def window_maximize(a: Args) -> str:
+    """Maximize the front window."""
+    source = ('tell application "System Events" to tell (first process whose frontmost is true) '
+              'to set size of window 1 to {1920, 1080}')
+    code, out, err = await _osascript(source)
+    if code != 0:
+        raise ToolError(f"failed to maximize window: {err.strip() or out.strip()}")
+    return "Window maximized"
+
+
+async def window_minimize(a: Args) -> str:
+    """Minimize the front window."""
+    source = 'tell application "System Events" to perform action "AXMinimize" of (attribute "AXFocusedWindow" of (first process whose frontmost is true))'
+    code, out, err = await _osascript(source)
+    if code != 0:
+        raise ToolError(f"failed to minimize window: {err.strip() or out.strip()}")
+    return "Window minimized"
+
+
+async def window_close_active(a: Args) -> str:
+    """Close the front window."""
+    source = 'tell application "System Events" to perform action "AXPress" of (attribute "AXCloseButton" of (attribute "AXFocusedWindow" of (first process whose frontmost is true)))'
+    code, out, err = await _osascript(source)
+    if code != 0:
+        raise ToolError(f"failed to close window: {err.strip() or out.strip()}")
+    return "Window closed"
+
+
+async def git_status(a: Args) -> str:
+    """Show git status for a repository path."""
+    repo_path = str(a.get("repo_path") or ".").strip()
+    code, out, err = await _run(["git", "-C", repo_path, "status", "--short"], timeout=15)
+    if code != 0:
+        raise ToolError(f"git status failed: {err.strip() or out.strip()}")
+    return out.strip() or "working tree clean"
+
+
+async def git_log(a: Args) -> str:
+    """Show recent git log for a repository path."""
+    repo_path = str(a.get("repo_path") or ".").strip()
+    n = max(1, min(int(a.get("n", 5)), 20))
+    code, out, err = await _run(["git", "-C", repo_path, "log", f"-{n}", "--oneline"], timeout=15)
+    if code != 0:
+        raise ToolError(f"git log failed: {err.strip() or out.strip()}")
+    return out.strip() or "no commits"
+
+
+async def open_in_vscode(a: Args) -> str:
+    """Open a path in Visual Studio Code."""
+    path = str(a.get("path") or ".").strip()
+    code, out, err = await _run(["open", "-a", "Visual Studio Code", path], timeout=15)
+    if code != 0:
+        raise ToolError(f"failed to open in VS Code: {err.strip() or out.strip()}")
+    return f"Opened {path} in Visual Studio Code"
+
+
 def _guarded(run):
     async def wrapper(args: Args) -> str:
         if not settings.app_control:
@@ -920,4 +996,12 @@ TOOLS = [
     Tool("cpu_memory_top", "top n processes by CPU or RAM", {"n": prop("integer", "number of processes"), "sort": prop("string", "cpu or mem")}, (), "listing top processes", cpu_memory_top),
     Tool("disk_usage_breakdown", "disk usage via df -h plus largest home folders", {}, (), "checking disk usage", disk_usage_breakdown),
     Tool("network_status", "active network interface, IP, and VPN state", {}, (), "checking network", network_status),
+    Tool("window_tile_left", "tile front window to left half of screen", {}, (), "tiling window left", window_tile_left),
+    Tool("window_tile_right", "tile front window to right half of screen", {}, (), "tiling window right", window_tile_right),
+    Tool("window_maximize", "maximize front window", {}, (), "maximizing window", window_maximize),
+    Tool("window_minimize", "minimize front window", {}, (), "minimizing window", window_minimize),
+    Tool("window_close_active", "close front window", {}, (), "closing window", window_close_active),
+    Tool("git_status", "show git status for a repo path", {"repo_path": prop("string", "repository path")}, (), "git status", git_status),
+    Tool("git_log", "show recent git log for a repo path", {"repo_path": prop("string", "repository path"), "n": prop("integer", "number of commits")}, (), "git log", git_log),
+    Tool("open_in_vscode", "open a path in Visual Studio Code", {"path": prop("string", "file or folder path")}, ("path",), "opening in VS Code", open_in_vscode),
 ]
