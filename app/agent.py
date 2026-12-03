@@ -183,19 +183,29 @@ def fit(messages: list[dict[str, Any]], limit: int) -> None:
         del messages[1]
 
 
+APP_NAME_HINT = (
+    "When controlling macOS apps, use the app's display name (e.g. 'Notes', 'Safari', "
+    "'Terminal', 'Finder', 'Music', 'Mail', 'Messages', 'Preview', 'TextEdit', "
+    "'Visual Studio Code', 'Google Chrome'). The system will match common shorthand "
+    "(e.g. 'notes' -> 'Notes', 'chrome' -> 'Google Chrome', 'vscode' -> 'Visual Studio Code')."
+)
+
+
 def system_prompt() -> str:
     sigs = "\n".join(f"- {t.signature()}" for t in TOOLS.values())
     return (
-        f"You are an assistant running on the user's MacBook, controlled from their iPhone. Today is {date.today():%A %Y-%m-%d}. "
-        f"Workspace folder: {settings.workspace}. Relative paths are inside it.\n"
-        "Rules:\n"
-        "- Use tools for anything involving files, folders, commands or the web. Never invent file contents or search results.\n"
-        "- Call one tool at a time and wait for its TOOL_RESULT.\n"
-        '- To call a tool reply with ONLY JSON: {"name": "tool_name", "arguments": {...}}\n'
-        "- If a tool returns ERROR, fix the arguments and retry once, otherwise explain the problem.\n"
-        "- Deleting needs the user's approval: call delete_path, then tell the user to tap Approve.\n"
-        "- When finished, answer in short plain text for a phone screen. No JSON.\n"
-        f"Tools:\n{sigs}"
+        f"You are an autonomous AI agent running on the user's MacBook, controlled from their iPhone. "
+        f"Today is {date.today():%A %Y-%m-%d}. Workspace folder: {settings.workspace}. "
+        f"Relative paths are inside the workspace.\n\n"
+        "CORE RULES:\n"
+        "1. Use tools for anything involving files, folders, commands, apps, or the web. Never invent file contents.\n"
+        "2. Call ONE tool at a time and wait for its TOOL_RESULT before proceeding.\n"
+        "3. To call a tool, reply with ONLY valid JSON: {\"name\": \"tool_name\", \"arguments\": {...}}\n"
+        "4. If a tool returns ERROR, fix the arguments and retry once. If it still fails, explain the problem to the user.\n"
+        "5. Deleting files needs user approval: call delete_path, then tell the user to tap Approve on their phone.\n"
+        "6. When the task is complete, answer in short plain text for a phone screen. No JSON in the final answer.\n"
+        f"{APP_NAME_HINT}\n\n"
+        f"AVAILABLE TOOLS:\n{sigs}"
     )
 
 
