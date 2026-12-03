@@ -801,6 +801,80 @@ async def media_now_playing(a: Args) -> str:
     return f"Media app(s) running: {', '.join(apps)}"
 
 
+async def cpu_memory_top(a: Args) -> str:
+    """Return top n processes by CPU or RAM usage."""
+    n = max(1, min(int(a.get("n", 5)), 20))
+    sort_by = str(a.get("sort", "cpu")).lower()
+    key = "-%cpu" if sort_by == "cpu" else "-%mem"
+    code, out, err = await _run(["ps", "axr", "-o", "pid,%cpu,%mem,comm", key, "-r", "-k", "comm", "head", str(n)], timeout=15)
+    if code != 0:
+        # Fallback: plain ps then sort
+        code2, out2, err2 = await _run(["ps", "ax", "-o", "pid,%cpu,%mem,comm"], timeout=15)
+        if code2 != 0:
+            raise ToolError(f"failed to get process list: {err2.strip() or out2.strip()}")
+        lines = out2.strip().splitlines()[1:]
+        parsed = []
+        for ln in lines:
+            parts = ln.split(None, 3)
+            if len(parts) >= 4:
+                try:
+                    parsed.append((float(parts[1]), float(parts[2]), parts[0], parts[3]))
+                except ValueError:
+                    pass
+        parsed.sort(reverse=True)
+        top = parsed[:n]
+        lines = [f"  PID  CPU%  MEM%  COMMAND"]
+        for cpu, mem, pid, comm in top:
+            lines.append(f"{pid:>5} {cpu:>5.1f} {mem:>5.1f}  {comm}")
+        return "\n".join(lines) if lines else "no processes"
+    return out.strip() or "no processes"
+
+
+async def disk_usage_breakdown(a: Args) -> str:
+    """Show disk usage via df -h plus largest folders in home."""
+    code, out, err = await _run(["df", "-h"], timeout=10)
+    if code != 0:
+        raise ToolError(f"failed to read disk usage: {err.strip() or out.strip()}")
+    lines = [out.strip()]
+    lines.append("")
+    lines.append("Largest folders in home:")
+    code2, out2, err2 = await _run(["du", "-sh", str(Path.home()) + "/*"], timeout=30)
+    if code2 == 0:
+        home_lines = out2.strip().splitlines()
+        home_lines.sort(reverse=True)
+        lines.extend(home_lines[:10])
+    return "\n".join(lines)
+
+
+async def network_status(a: Args) -> str:
+    """Show active network interface, IP, and VPN state."""
+    code, out, err = await _run(["ifconfig"], timeout=10)
+    if code != 0:
+        raise ToolError(f"failed to read network status: {err.strip() or out.strip()}")
+    result_lines = []
+    current_iface = None
+    for line in out.splitlines():
+        if line and not line.startswith((" ", "\t")):
+            current_iface = line.split(":")[0]
+        if "inet " in line and current_iface:
+            parts = line.split()
+            for i, p in enumerate(parts):
+                if p == "inet" and i + 1 < len(parts):
+                    ip = parts[i + 1]
+                    result_lines.append(f"{current_iface}: {ip}")
+    # Check Tailscale
+    code_ts, out_ts, _ = await _run(["tailscale", "status"], timeout=10)
+    if code_ts == 0 and out_ts.strip():
+        result_lines.append("")
+        result_lines.append("Tailscale: active")
+        for ln in out_ts.strip().splitlines()[:5]:
+            result_lines.append(f"  {ln}")
+    else:
+        result_lines.append("")
+        result_lines.append("Tailscale: not running")
+    return "\n".join(result_lines) if result_lines else "no network interfaces found"
+
+
 def _guarded(run):
     async def wrapper(args: Args) -> str:
         if not settings.app_control:
@@ -843,4 +917,7 @@ TOOLS = [
     Tool("media_next", "skip to next track", {}, (), "media next", media_next),
     Tool("media_previous", "go to previous track", {}, (), "media previous", media_previous),
     Tool("media_now_playing", "get currently playing track and app", {}, (), "media now playing", media_now_playing),
+    Tool("cpu_memory_top", "top n processes by CPU or RAM", {"n": prop("integer", "number of processes"), "sort": prop("string", "cpu or mem")}, (), "listing top processes", cpu_memory_top),
+    Tool("disk_usage_breakdown", "disk usage via df -h plus largest home folders", {}, (), "checking disk usage", disk_usage_breakdown),
+    Tool("network_status", "active network interface, IP, and VPN state", {}, (), "checking network", network_status),
 ]
