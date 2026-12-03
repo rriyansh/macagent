@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import asyncio
+import heapq
 import hmac
 import json
 import time
 from contextlib import asynccontextmanager
-from typing import AsyncIterator
+from typing import AsyncIterator, Any
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, StreamingResponse
@@ -14,15 +15,54 @@ from pydantic import BaseModel, Field
 
 from .agent import Agent, SessionStore
 from .config import ROOT, settings
-from .llm import ollama
+from .llm import ollama, classify_intent
 from .safety import ToolError, resolve_confirmation, resolve_safe
 from .tools.browser import BROWSER
 
 WEB = ROOT / "web"
 agent = Agent()
 sessions = SessionStore()
-run_lock = asyncio.Lock()
+run_lock = asyncio.Semaphore(2)
 _fails: dict[str, tuple[int, float]] = {}
+
+
+class PriorityRequestQueue:
+    """Priority queue with shared semaphore for max-concurrent LLM requests.
+    P0 (priority 0) = quick actions; P1 (priority 1) = heavy reasoning.
+    P0 items jump ahead of waiting P1 items in the heap.
+    """
+
+    def __init__(self, sem: asyncio.Semaphore):
+        self._heap: list[tuple[int, int, asyncio.Future, Any]] = []
+        self._seq = 0
+        self._sem = sem
+        self._draining = False
+
+    async def submit(self, priority: int, coro) -> Any:
+        fut: asyncio.Future = asyncio.get_event_loop().create_future()
+        entry = (priority, self._seq, fut, coro)
+        self._seq += 1
+        heapq.heappush(self._heap, entry)
+        if not self._draining:
+            self._draining = True
+            asyncio.create_task(self._drain())
+        return await fut
+
+    async def _drain(self):
+        while self._heap:
+            _, _, fut, coro = heapq.heappop(self._heap)
+            async with self._sem:
+                try:
+                    result = await coro()
+                    if not fut.done():
+                        fut.set_result(result)
+                except BaseException as exc:
+                    if not fut.done():
+                        fut.set_exception(exc)
+        self._draining = False
+
+
+request_queue = PriorityRequestQueue(run_lock)
 
 
 async def _reaper() -> None:
@@ -132,15 +172,21 @@ async def chat(body: ChatIn, request: Request) -> StreamingResponse:
 @app.post("/api/command", dependencies=[Depends(require_auth)])
 async def command(body: CommandIn) -> dict[str, object]:
     session = sessions.get(body.session_id)
-    final_text = ""
-    try:
+    priority = 0 if classify_intent(body.command) == "fast" else 1
+
+    async def run_cmd() -> dict[str, object]:
+        final_text = ""
         async with run_lock:
             async for event in agent.run(session, body.command):
                 if event.get("type") == "final":
                     final_text = event.get("text", "")
+        return {"ok": True, "output": final_text or "Command executed with no text output."}
+
+    try:
+        result = await request_queue.submit(priority, run_cmd)
+        return result
     except Exception as exc:
-        return {"ok": False, "error": f"{type(exc).__name__}: {exc}", "output": final_text}
-    return {"ok": True, "output": final_text or "Command executed with no text output."}
+        return {"ok": False, "error": f"{type(exc).__name__}: {exc}", "output": ""}
 
 
 @app.post("/api/reset", dependencies=[Depends(require_auth)])
