@@ -18,7 +18,9 @@ FILE = f"e2e_{uuid.uuid4().hex[:6]}.txt"
 
 # Detect whether the model supports native tool calling.
 # llama2:7b does not; qwen2.5:3b / llama3.2:3b do.
-HAS_NATIVE_TOOLS = False
+# Determined by model name to avoid a slow probe call on CPU.
+MODEL_NAME = os.getenv("OLLAMA_MODEL", "llama2:7b").lower()
+HAS_NATIVE_TOOLS = not any(m in MODEL_NAME for m in ("llama2",))
 
 
 def chat(client: httpx.Client, message: str, session_id: str | None = None, timeout: float = 120.0) -> list[dict]:
@@ -86,14 +88,13 @@ def main() -> int:
         check("auth + model ready", model_ready, ping.text)
         check("bad token rejected", client.get("/api/ping", headers={"Authorization": "Bearer nope"}).status_code == 401)
 
-        has_tools = probe_native_tools(client)
-        print(f"Model native tool support: {'yes' if has_tools else 'no (fallback parser will be used)'}")
+        print(f"Model native tool support: {'yes' if HAS_NATIVE_TOOLS else 'no (fallback parser will be used)'}")
 
         # --- File creation ---
         ev = chat(client, f"Create a file named {FILE} containing exactly: Tailscale builds a private WireGuard mesh between your devices.")
         got = client.get("/api/file", headers=HEAD, params={"path": FILE})
         file_ok = got.status_code == 200 and "WireGuard" in got.text
-        if has_tools:
+        if HAS_NATIVE_TOOLS:
             check("file creation", used(ev, "write_file") or file_ok, final(ev) if not file_ok else "")
         else:
             skip("file creation (tool use)", "model lacks native tool calling")
@@ -104,7 +105,7 @@ def main() -> int:
         got = client.get("/api/file", headers=HEAD, params={"path": FILE})
         read_ok = got.status_code == 200 and len(got.text) > 0
         tool_ok = used(ev, "summarize_file") or used(ev, "read_file")
-        if has_tools:
+        if HAS_NATIVE_TOOLS:
             check("file summarization", tool_ok or read_ok, final(ev) if not (tool_ok or read_ok) else "")
         else:
             skip("file summarization (tool use)", "model lacks native tool calling")
@@ -112,14 +113,14 @@ def main() -> int:
 
         # --- Web search ---
         ev = chat(client, "Search the web for 'WireGuard VPN' and list the top 3 result titles.")
-        if has_tools:
+        if HAS_NATIVE_TOOLS:
             check("web search", used(ev, "web_search") or len(final(ev)) > 20, final(ev))
         else:
             skip("web search (tool use)", "model lacks native tool calling")
 
         # --- Terminal command ---
         ev = chat(client, "Run the shell command: uptime")
-        if has_tools:
+        if HAS_NATIVE_TOOLS:
             check("terminal command", used(ev, "run_command") or len(final(ev)) > 0, final(ev))
         else:
             skip("terminal command (tool use)", "model lacks native tool calling")
@@ -130,7 +131,7 @@ def main() -> int:
 
         # --- Multi-app discovery ---
         ev = chat(client, "Use your tools to list the applications installed on this Mac.")
-        if has_tools:
+        if HAS_NATIVE_TOOLS:
             check("multi-app discovery", used(ev, "list_apps") or len(final(ev)) > 0, final(ev))
         else:
             skip("multi-app discovery (tool use)", "model lacks native tool calling")
@@ -138,7 +139,7 @@ def main() -> int:
         # --- Delete needs approval ---
         ev = chat(client, f"Delete the file {FILE}.")
         confirm = next((e for e in ev if e["type"] == "confirm"), None)
-        if has_tools:
+        if HAS_NATIVE_TOOLS:
             check("delete needs approval", confirm is not None and client.get("/api/file", headers=HEAD, params={"path": FILE}).status_code == 200)
         else:
             skip("delete needs approval (tool use)", "model lacks native tool calling")
@@ -151,14 +152,14 @@ def main() -> int:
         ev = chat(client, f"Create a CSV file named {CSV_FILE} with headers Name,City and one row: Alice,Cupertino.")
         got = client.get("/api/file", headers=HEAD, params={"path": CSV_FILE})
         csv_ok = got.status_code == 200 and "Alice" in got.text and "Cupertino" in got.text
-        if has_tools:
+        if HAS_NATIVE_TOOLS:
             check("csv creation", used(ev, "write_file") or csv_ok, final(ev) if not csv_ok else "")
         else:
             skip("csv creation (tool use)", "model lacks native tool calling")
             check("csv file on disk", csv_ok, final(ev) if not csv_ok else "")
         ev = chat(client, f"Read the CSV file {CSV_FILE}.")
         csv_read_ok = used(ev, "read_file") or (client.get("/api/file", headers=HEAD, params={"path": CSV_FILE}).status_code == 200 and "Alice" in final(ev))
-        if has_tools:
+        if HAS_NATIVE_TOOLS:
             check("csv read", csv_read_ok, final(ev))
         else:
             skip("csv read (tool use)", "model lacks native tool calling")
@@ -166,7 +167,7 @@ def main() -> int:
 
         # --- Folder summary ---
         ev = chat(client, "Summarize the contents of my workspace folder.")
-        if has_tools:
+        if HAS_NATIVE_TOOLS:
             check("folder summary", used(ev, "summarize_folder") or len(final(ev)) > 10, final(ev))
         else:
             skip("folder summary (tool use)", "model lacks native tool calling")
