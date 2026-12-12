@@ -1,6 +1,6 @@
-# Mac Agent
+# Mac Agent: Self-Hosted Ollama Assistant for macOS
 
-Free, self-hosted AI agent running locally on your MacBook (Ollama + local model), controlled remotely from your iPhone over a private Tailscale network. No cloud APIs, no Apple Developer account, no monthly fees.
+Mac Agent runs a local language model on a Mac with Ollama and provides a mobile-first web interface you can open from your iPhone over Tailscale. It supports chat, macOS app control, system status, and file search. Use it on your own Mac and private network.
 
 The agent chats, manages files, controls macOS applications, monitors system metrics (battery, hardware info), searches for files autonomously, runs safe terminal commands, drives Brave Browser, and integrates with iPhone Apple Shortcuts and Siri — all from a mobile-first PWA.
 
