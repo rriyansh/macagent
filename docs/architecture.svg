@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="412" viewBox="0 0 960 412" role="img" aria-labelledby="title desc">
+<title id="title">Mac Agent request lifecycle</title>
+<desc id="desc">Documented app architecture · illustration, not a screenshot. Safari / PWA then FastAPI then Local Ollama then Policy + response.</desc>
+<defs>
+  <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#0c1221"/><stop offset="1" stop-color="#101e2c"/></linearGradient>
+  <marker id="arrow" markerWidth="7" markerHeight="7" refX="5" refY="3.5" orient="auto"><path d="M1 1l4 2.5L1 6" fill="none" stroke="#6ee7c0" stroke-width="1.2" stroke-linecap="round"/></marker>
+</defs>
+<rect x="1" y="1" width="958" height="410" rx="30" fill="url(#bg)" stroke="#334155"/>
+<text x="39" y="60" fill="#6ee7c0" font-size="14" font-family="system-ui,sans-serif" font-weight="700" letter-spacing="2">PRIVATE MAC WORKBENCH</text>
+<text x="39" y="116" fill="#f1f5f9" font-size="42" font-family="system-ui,sans-serif" font-weight="700">Mac Agent request lifecycle</text>
+<text x="40" y="149" fill="#aebfd2" font-size="17" font-family="system-ui,sans-serif">Documented app architecture · illustration, not a screenshot</text>
+<g transform="translate(40 192)">
+  <rect width="196" height="123" rx="16" fill="#192638" stroke="#354560"/>
+  <text x="15" y="34" fill="#6ee7c0" font-size="14" font-family="system-ui,sans-serif">01</text>
+  <text x="15" y="69" fill="#fff" font-size="19" font-family="system-ui,sans-serif" font-weight="650">Safari / PWA</text>
+  <text x="15" y="96" fill="#bdcada" font-size="13.5" font-family="system-ui,sans-serif">Local or private tailnet</text>
+  <path d="M201 61H222" fill="none" stroke="#6ee7c0" stroke-width="2" marker-end="url(#arrow)"/>
+</g>
+<g transform="translate(268 192)">
+  <rect width="196" height="123" rx="16" fill="#192638" stroke="#354560"/>
+  <text x="15" y="34" fill="#6ee7c0" font-size="14" font-family="system-ui,sans-serif">02</text>
+  <text x="15" y="69" fill="#fff" font-size="19" font-family="system-ui,sans-serif" font-weight="650">FastAPI</text>
+  <text x="15" y="96" fill="#bdcada" font-size="13.5" font-family="system-ui,sans-serif">Auth · Session</text>
+  <path d="M201 61H222" fill="none" stroke="#6ee7c0" stroke-width="2" marker-end="url(#arrow)"/>
+</g>
+<g transform="translate(496 192)">
+  <rect width="196" height="123" rx="16" fill="#192638" stroke="#354560"/>
+  <text x="15" y="34" fill="#6ee7c0" font-size="14" font-family="system-ui,sans-serif">03</text>
+  <text x="15" y="69" fill="#fff" font-size="19" font-family="system-ui,sans-serif" font-weight="650">Local Ollama</text>
+  <text x="15" y="96" fill="#bdcada" font-size="13.5" font-family="system-ui,sans-serif">Answer or tool request</text>
+  <path d="M201 61H222" fill="none" stroke="#6ee7c0" stroke-width="2" marker-end="url(#arrow)"/>
+</g>
+<g transform="translate(724 192)">
+  <rect width="196" height="123" rx="16" fill="#192638" stroke="#354560"/>
+  <text x="15" y="34" fill="#6ee7c0" font-size="14" font-family="system-ui,sans-serif">04</text>
+  <text x="15" y="69" fill="#fff" font-size="19" font-family="system-ui,sans-serif" font-weight="650">Policy + response</text>
+  <text x="15" y="96" fill="#bdcada" font-size="13.5" font-family="system-ui,sans-serif">Check · Stream</text>
+  
+</g>
+<text x="40" y="366" fill="#bdcada" font-size="15" font-family="system-ui,sans-serif">Keep access private. Use only on your own Mac and review approvals before tool execution.</text>
+</svg>

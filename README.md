@@ -6,6 +6,30 @@ The agent chats, manages files, controls macOS applications, monitors system met
 
 ---
 
+## Workflow preview
+
+![Mac Agent architecture: private PWA client, FastAPI session, local Ollama, policy and response](docs/architecture.svg)
+
+The diagram is an architecture illustration, not a screenshot. The [architecture notes](docs/ARCHITECTURE.md) cover internals; for current defaults, use [the configuration loader](app/config.py) and [the launcher](run.sh).
+
+```mermaid
+flowchart LR
+  A["Owner's browser or installed PWA"] --> B["FastAPI authentication and session"]
+  B --> C["Local Ollama inference"]
+  C --> D{"Tool needed?"}
+  D -->|No| G["Stream response"]
+  D -->|Yes| F["Validate against device policy and approval rules"]
+  F --> C
+```
+
+**First-run preview:** start on the Mac locally, confirm the health endpoint returns `{"ok":true}`, then open the printed local address and ask “What is my battery percentage?” This is a read-only end-to-end check. Before connecting from a phone, verify that the private HTTPS address matches your own Mac and that Safari shows a valid certificate.
+
+```sh
+curl --fail --silent http://127.0.0.1:8765/api/health
+```
+
+The health endpoint checks that the HTTP service is running; it does not establish that Ollama, phone access or native macOS actions are working.
+
 ## Core Capabilities
 
 ### 1. Conversational AI Assistant
@@ -127,7 +151,7 @@ Keep the lid open — a closed lid under CPU load can overheat this 2019 Intel M
 
 Output:
 ```
-Mac Agent | model=llama3.2:3b | local=http://127.0.0.1:8765 | remote=https://<mac>.<tailnet>.ts.net
+Mac Agent | model=qwen3:4b | local=http://127.0.0.1:8765 | remote=https://<mac>.<tailnet>.ts.net
 ```
 
 Press `Ctrl+C` to stop.
@@ -150,7 +174,7 @@ Optional auto-start at login:
 ## iPhone Setup
 
 1. On iPhone, open Safari → `https://<mac>.<tailnet>.ts.net`
-2. If "Connection Not Private" warning → **Details > Visit Website**
+2. If Safari reports a certificate problem, stop and fix the private HTTPS endpoint before entering the token.
 3. Enter the `APP_TOKEN` from `.env`
 4. Tap **Share > Add to Home Screen**
 5. Open "Mac Agent" from Home Screen
