@@ -1,0 +1,27 @@
+name: Verify Mac Agent source
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check launcher and setup syntax
+        run: bash -n setup.sh && bash -n run.sh
+      - name: Compile Python sources without running them
+        run: python -m compileall -q app tests make_icons.py
+      - name: Validate checked-in configuration
+        run: |
+          python -m json.tool mcp-config.json >/dev/null
+          python -m json.tool workflows.json >/dev/null
+          python -m json.tool web/manifest.json >/dev/null
