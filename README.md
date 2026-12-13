@@ -4,25 +4,60 @@ A self-hosted Ollama assistant for a Mac you own. It pairs a mobile web interfac
 
 ![Mac Agent architecture: browser, FastAPI, local Ollama and tool policy](docs/architecture.svg)
 
-## Quick start on macOS
+## Quickstart & Run Commands
 
-You need Homebrew, Git, and a Mac that can run the configured Ollama model. The setup script creates a Python environment and a local configuration, installs missing dependencies, and pulls the configured model. Review [setup.sh](setup.sh) before running it, especially if Brave or Tailscale is not already installed.
+Use macOS, Homebrew, Git, and Python 3.12. This loopback-only setup does not
+install Brave or Tailscale or change power settings; the optional
+[setup script](setup.sh) installs additional integrations. Keep this checkout
+and its token private.
 
-```sh
+```bash
 git clone https://github.com/rriyansh/macagent.git
 cd macagent
-python3 make_icons.py
-./setup.sh
-./run.sh
+brew install python@3.12 ollama
+"$(brew --prefix python@3.12)/bin/python3.12" -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+
+# For a fresh clone only: create a local token without printing it.
+(
+  umask 077
+  set -C
+  printf 'APP_TOKEN=%s\nBIND_HOST=127.0.0.1\nOLLAMA_MODEL=qwen3:4b\nENABLE_MCP=false\nAPP_CONTROL=false\nWORKSPACE="%s/MacAgentWorkspace"\nREAD_ROOTS="%s/MacAgentWorkspace"\n' \
+    "$(openssl rand -hex 24)" "$HOME" "$HOME" > .env
+)
+
+# First run only: start Ollama on loopback if needed and fetch the model.
+export OLLAMA_HOST=127.0.0.1:11434
+mkdir -p logs
+if ! curl -fsS http://127.0.0.1:11434/api/tags >/dev/null; then
+  nohup ollama serve >logs/ollama.log 2>&1 &
+  for i in $(seq 1 40); do
+    curl -fsS http://127.0.0.1:11434/api/tags >/dev/null 2>&1 && break
+    sleep 1
+  done
+fi
+curl -fsS http://127.0.0.1:11434/api/tags >/dev/null &&
+  ollama pull qwen3:4b &&
+  ./run.sh
 ```
 
-Open the local URL printed by the launcher (normally `http://127.0.0.1:8765`). Use your own access token from `.env` in the web UI. Do not commit the file or copy the token into issue reports, screenshots, or logs.
+On subsequent runs, `./run.sh` is the unified command. It starts Ollama if
+needed, then starts FastAPI, which also serves the static frontend; no Node or
+second UI process is required. Open `http://127.0.0.1:8765` and enter the local
+`APP_TOKEN` from `.env` in the UI. The token must not appear in issues,
+screenshots, or logs. Use a dedicated workspace and keep the desktop port
+private. Press Ctrl+C to stop FastAPI; a locally started Ollama process can
+remain running.
 
-```sh
-curl --fail --silent http://127.0.0.1:8765/api/health
+In another terminal, check HTTP reachability without invoking a model or tools:
+
+```bash
+curl --fail --silent --show-error http://127.0.0.1:8765/api/health
 ```
 
-The health request checks HTTP reachability only. For an end-to-end smoke test, send a simple chat message and then ask for battery status. Stop the launcher with Ctrl+C.
+`{"ok":true}` confirms HTTP reachability, not inference or macOS permissions.
+See [the sample configuration](.env.example) for optional settings; only the
+desktop setup above is needed for this quickstart.
 
 ## What is local, and what is optional?
 
