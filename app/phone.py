@@ -180,7 +180,9 @@ class Edit(BaseModel):
 
 @app.get("/api/phone/apps", dependencies=[Depends(_pair)])
 def phone_apps():
-    return {"apps": sorted(_launch_apps())}
+    # The phone keeps this legacy list for the entire pairing session.
+    # Dynamic apps come only from the refreshed catalogue to avoid ghost tiles.
+    return {"apps": sorted(_configured_launch_apps())}
 
 
 def _catalog(refresh: bool = False):

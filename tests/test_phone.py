@@ -280,7 +280,9 @@ def test_discovered_launch_opt_in_is_path_bound_and_launch_only(monkeypatch, tmp
     assert api.post(path, json=payload).status_code == 401
     assert api.post(path, headers=AUTH, json=payload).json() == {"ok": True}
     assert commands == [("/usr/bin/open", str(location))]
-    assert bundle in api.get("/api/phone/apps", headers=AUTH).json()["apps"]
+    assert bundle not in api.get("/api/phone/apps", headers=AUTH).json()["apps"]
+    assert any(app["bundle"] == bundle and app["launchable"]
+               for app in api.get("/api/phone/app-catalog", headers=AUTH).json()["apps"])
 
     native_entry = api.get("/api/native/apps", headers=AUTH).json()["apps"][0]
     assert native_entry["launchable"] and not native_entry["native_eligible"]
@@ -292,3 +294,7 @@ def test_discovered_launch_opt_in_is_path_bound_and_launch_only(monkeypatch, tmp
     metadata.write_bytes(plistlib.dumps({"CFBundleIdentifier": "com.example.OtherApp"}))
     assert api.post(path, headers=AUTH, json=payload).status_code == 403
     assert len(commands) == 1
+    metadata.unlink()
+    monkeypatch.setattr(catalog, "_cache", None)
+    assert api.post("/api/phone/app-catalog/refresh", headers=AUTH).json()["apps"] == []
+    assert bundle not in api.get("/api/phone/apps", headers=AUTH).json()["apps"]
