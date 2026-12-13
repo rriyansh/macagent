@@ -125,6 +125,7 @@
   function confirmCard(parent, ev) {
     const c = el('div', 'confirm');
     c.append(el('div', '', ev.text + '?'));
+    if (Object.keys(ev.args || {}).length) c.append(el('pre', '', JSON.stringify(ev.args, null, 2)));
     const row = el('div', 'row');
     const done = async (approve) => {
       const r = await api('/api/confirm', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: ev.id, approve }) });
@@ -158,13 +159,13 @@
           if (!current) break;
           const label = current.textContent.replace('\u23F3 ', '');
           current.className = 'step ' + (ev.ok ? 'ok' : 'err');
-          current.innerHTML = `<summary><span style="color:${ev.ok ? 'var(--success)' : 'var(--danger)'}">${ev.ok ? '\u2713' : '\u2717'}</span> ${label}</summary><details open><pre>` + esc(ev.text) + `</pre></details>`;
+          current.innerHTML = `<summary><span style="color:${ev.ok ? 'var(--success)' : 'var(--danger)'}">${ev.ok ? '\u2713' : '\u2717'}</span> ${esc(label)}</summary><details open><pre>` + esc(ev.text) + `</pre></details>`;
           break;
         }
         case 'token': raw += ev.text; body.innerHTML = fmt(raw); break;
         case 'confirm': confirmCard(a, ev); break;
         case 'final': {
-          body.innerHTML = fmt(raw || ev.text);
+          body.innerHTML = fmt(ev.text || raw);
           addHistory(text);
           if (ev.files && ev.files.length) {
             const row = el('div', 'files');

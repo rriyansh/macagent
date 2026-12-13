@@ -44,7 +44,8 @@ def check_writable() -> None:
         os.close(fd)
 
 
-def record(tool: str, args: dict, risk: str, ok: bool, duration_ms: float, source: str) -> None:
+def record(tool: str, args: dict, risk: str, ok: bool, duration_ms: float, source: str, *,
+           run_id: str | None = None, layer: str | None = None) -> None:
     # Salt each entry to prevent guessing low-entropy tool arguments.
     # The salt and serialized arguments remain in memory only.
     payload = json.dumps(args, sort_keys=True, ensure_ascii=True, default=lambda _: None).encode()
@@ -58,6 +59,10 @@ def record(tool: str, args: dict, risk: str, ok: bool, duration_ms: float, sourc
         "duration_ms": round(max(0, duration_ms), 1),
         "source": source if source in _SOURCES else "unknown",
     }
+    if run_id and re.fullmatch(r"[0-9a-f]{32}", run_id):
+        row["run_id"] = run_id
+    if layer in {"os-api", "applescript", "web", "ax", "screenshot"}:
+        row["layer"] = layer
     _append(row)
 
 

@@ -271,3 +271,19 @@ are withheld. If you want those tools, grant access to the actual launching
 app in **System Settings → Privacy & Security → Full Disk Access**, then
 restart. Individual adapters can also require Automation, Calendars, or
 Contacts permission. Grant just the permissions you need.
+
+### Desktop agent run limits and approvals
+
+The desktop agent defaults to 15 model turns, 30 tool proposals, a 50,000
+token budget, and a five-minute deadline. Lower these caps with
+`AGENT_MAX_TURNS`, `AGENT_MAX_TOOL_CALLS`, `AGENT_MAX_TOKENS` and
+`AGENT_MAX_WALL_SECONDS`. Token accounting uses estimates plus reported
+Ollama usage, not an exact preflight tokenizer. Results are treated as
+untrusted input, not as instructions.
+
+Changes proposed in chat require approval through the existing desktop
+approval card. Approvals expire, are single-use, and are lost on restart.
+A proposal ends the model turn; approving executes that one action, not an
+automatic replay of the run. Raw shell, arbitrary AppleScript and
+keyboard injection are not available to the desktop chat model. Phone
+permissions and controls are unchanged.

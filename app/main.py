@@ -270,6 +270,7 @@ async def chat(body: ChatIn, request: Request) -> StreamingResponse:
             yield f"data: {json.dumps({'type': 'status', 'text': 'waiting for previous task...'})}\n\n"
         async with run_lock:
             gen = agent.run(session, body.message)
+            awaiting_approval = False
             try:
                 async for event in gen:
                     try:
@@ -279,6 +280,12 @@ async def chat(body: ChatIn, request: Request) -> StreamingResponse:
                     if disconnected:
                         break
                     yield f"data: {json.dumps(event)}\n\n"
+                    if event["type"] == "awaiting_approval":
+                        awaiting_approval = True
+                    if event["type"] in {"final", "error"}:
+                        completion = {"type": "run_completed", "run_id": event["run_id"],
+                                      "outcome": "awaiting_approval" if awaiting_approval and event["type"] == "final" else event["type"]}
+                        yield f"data: {json.dumps(completion)}\n\n"
             finally:
                 try:
                     await gen.aclose()

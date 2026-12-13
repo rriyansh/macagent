@@ -56,6 +56,9 @@ class Settings:
     ollama_num_keep: int = 512
     ollama_warmup: bool = True
     ollama_warm_reasoning: bool = False
+    agent_max_tool_calls: int = 30
+    agent_max_tokens: int = 50_000
+    agent_max_wall_seconds: int = 300
 
     @property
     def downloads(self) -> Path:
@@ -109,6 +112,9 @@ def load() -> Settings:
         ollama_num_batch=int(_env("OLLAMA_NUM_BATCH", "1024")),
         ollama_flash_attn=_env("OLLAMA_FLASH_ATTN", "true").lower() in {"1", "true", "yes"},
         ollama_num_keep=int(_env("OLLAMA_NUM_KEEP", "512")),
+        agent_max_tool_calls=max(1, min(30, int(_env("AGENT_MAX_TOOL_CALLS", "30")))),
+        agent_max_tokens=max(1, min(50_000, int(_env("AGENT_MAX_TOKENS", "50000")))),
+        agent_max_wall_seconds=max(1, min(300, int(_env("AGENT_MAX_WALL_SECONDS", "300")))),
         ollama_warm_reasoning=_env("OLLAMA_WARM_REASONING", "false").lower() in {"1", "true", "yes"},
         ollama_warmup=_env("OLLAMA_WARMUP", "true").lower() in {"1", "true", "yes"},
     )
