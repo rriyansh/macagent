@@ -70,6 +70,27 @@ desktop setup above is needed for this quickstart.
 
 The desktop agent is loopback-only. Do not publish its port or proxy it through Tailscale or another remote service.
 
+### Deep local readiness
+
+Run `curl -s http://127.0.0.1:8765/api/health/ready` on the Mac for Ollama
+reachability, the three configured desktop model tags, disk space, audit
+folder writability, and the most recent startup warm-up result. The basic
+`/api/health` endpoint remains a fast liveness check.
+
+The optional background warm-up preloads only the installed fast model, then
+times a separate one-token local request. `warm_latency_ms` is that request's
+wall-clock latency, not a first-chat or time-to-first-token benchmark.
+`warm_status` is `ready` only below 2,000 ms; a slower result is reported as
+`slow`. No model is downloaded or tools executed. Set `OLLAMA_WARMUP=false`
+to opt out. A configured keep-alive of zero also skips warm-up.
+
+`OLLAMA_KEEP_ALIVE`, `OLLAMA_NUM_BATCH`, and `OLLAMA_NUM_KEEP` tune the
+desktop request. [Flash Attention](https://docs.ollama.com/faq#how-can-i-enable-flash-attention)
+is configured on the Ollama server, not per request. `run.sh` maps
+`OLLAMA_FLASH_ATTN` to `OLLAMA_FLASH_ATTENTION` only when it starts Ollama
+itself. If the Ollama app is already running, configure its service environment
+and restart Ollama separately.
+
 ## Choose an Ollama model for the Mac
 
 With Ollama running, this command reads the Mac's memory and prints a suggested

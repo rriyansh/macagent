@@ -58,21 +58,22 @@ class OllamaClient:
         )
         self._native = True
 
-    def _options(self, model: str, num_predict: int | None = None) -> dict[str, Any]:
+    def generation_options(self, num_predict: int | None = None) -> dict[str, Any]:
         ctx = snap_ctx_bucket(settings.num_ctx)
         return {
-            "model": model,
             "num_ctx": ctx,
             "num_thread": settings.num_thread,
             "num_predict": num_predict or settings.num_predict,
             "temperature": settings.ollama_temperature,
             "top_p": 0.9,
             "repeat_penalty": 1.05,
-            "keep_alive": settings.ollama_keep_alive,
             "num_batch": settings.ollama_num_batch,
-            "flash_attn": settings.ollama_flash_attn,
             "num_keep": settings.ollama_num_keep,
         }
+
+    def keep_alive(self) -> str | int:
+        value = settings.ollama_keep_alive
+        return int(value) if re.fullmatch(r"[+-]?\d+", value) else value
 
     async def chat_stream(
         self,
@@ -85,8 +86,8 @@ class OllamaClient:
             "model": model,
             "messages": messages,
             "stream": True,
-            "keep_alive": settings.ollama_keep_alive,
-            "options": self._options(model),
+            "keep_alive": self.keep_alive(),
+            "options": self.generation_options(),
         }
         if tools:
             payload["tools"] = tools
@@ -115,8 +116,8 @@ class OllamaClient:
                 {"role": "user", "content": prompt},
             ],
             "stream": False,
-            "keep_alive": settings.ollama_keep_alive,
-            "options": self._options(model, max_tokens),
+            "keep_alive": self.keep_alive(),
+            "options": self.generation_options(max_tokens),
         }
         try:
             resp = await self._http.post("/api/chat", json=payload)
@@ -134,16 +135,6 @@ class OllamaClient:
         except (httpx.HTTPError, ValueError):
             return False
         return model in names or f"{model}:latest" in names
-
-    async def warm_up(self) -> None:
-        """Call /api/generate with empty prompt on configured models so first user request is fast."""
-        for model in {settings.ollama_model, settings.ollama_fast_model, settings.ollama_reasoning_model, settings.ollama_fallback_model}:
-            if not await self.model_ready(model):
-                continue
-            try:
-                await self.complete("", "You are a helpful assistant.", max_tokens=1, model=model)
-            except OllamaError:
-                pass
 
     async def route_and_stream(
         self, messages: list[dict[str, Any]], user_message: str,

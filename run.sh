@@ -64,21 +64,16 @@ source .venv/bin/activate
 # --- Ollama lifecycle: start if needed, wait, ensure the model is present ---
 if ! curl -sf "$OLLAMA_URL/api/tags" >/dev/null 2>&1; then
   echo "Starting Ollama..."
-  OLLAMA_NUM_PARALLEL=1 OLLAMA_MAX_LOADED_MODELS=1 nohup ollama serve >logs/ollama.log 2>&1 &
+  case "$(cfg OLLAMA_FLASH_ATTN)" in
+    0|false|no) FLASH_ATTENTION=0 ;;
+    *) FLASH_ATTENTION=1 ;;
+  esac
+  OLLAMA_FLASH_ATTENTION="$FLASH_ATTENTION" OLLAMA_NUM_PARALLEL=1 OLLAMA_MAX_LOADED_MODELS=1 \
+    nohup ollama serve >logs/ollama.log 2>&1 &
   for _ in $(seq 1 40); do curl -sf "$OLLAMA_URL/api/tags" >/dev/null 2>&1 && break; sleep 1; done
 fi
 curl -sf "$OLLAMA_URL/api/tags" >/dev/null 2>&1 || { echo "Ollama did not start; see logs/ollama.log" >&2; exit 1; }
 ollama list | awk 'NR>1{print $1}' | grep -qx "$MODEL" || { echo "Model $MODEL not installed. Run: ollama pull $MODEL" >&2; exit 1; }
-
-# --- Warm-up both models so first user request is sub-second ---
-FAST_MODEL="${OLLAMA_FAST_MODEL:-qwen3:4b}"
-REASONING_MODEL="${OLLAMA_REASONING_MODEL:-qwen3:4b}"
-FALLBACK_MODEL="${OLLAMA_FALLBACK_MODEL:-llama3.2:3b}"
-for WM in "$MODEL" "$FAST_MODEL" "$REASONING_MODEL" "$FALLBACK_MODEL"; do
-  ollama list | awk 'NR>1{print $1}' | grep -qx "$WM" || continue
-  curl -sf "$OLLAMA_URL/api/generate" -d "{\"model\":\"$WM\",\"prompt\":\"\",\"keep_alive\":\"${OLLAMA_KEEP_ALIVE:-30m}\"}" >/dev/null 2>&1 &
-done
-wait
 
 # Keep legacy desktop endpoints off the network. Share only the phone port.
 BIND_HOST="127.0.0.1"

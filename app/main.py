@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import suppress
 import heapq
 import hmac
 import json
+import os
 import shutil
 import secrets
 import time
@@ -18,6 +20,7 @@ from .agent import Agent, SessionStore
 from .config import ROOT, settings
 from .llm import ollama, classify_intent
 from .mcp_bridge import mcp_bridge
+from .ollama_readiness import WARM_LIMIT_MS, WarmResult, local_model_status, warm_fast_model
 from .safety import ToolError, resolve_confirmation, resolve_safe
 from .tools.browser import BROWSER
 
@@ -103,24 +106,43 @@ async def _reaper() -> None:
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
 _reaper_task: asyncio.Task | None = None
+_warm_task: asyncio.Task | None = None
+_warm_result = WarmResult("not_run")
+
+
+async def _background_warm() -> None:
+    global _warm_result
+    try:
+        _warm_result = await warm_fast_model()
+        if _warm_result.latency_ms is not None:
+            model = str(settings.ollama_fast_model).replace("\n", "").replace("\r", "")
+            print(f"Model warm: {model} in {_warm_result.latency_ms:.1f}ms ({_warm_result.status})", flush=True)
+    except asyncio.CancelledError:
+        _warm_result = WarmResult("cancelled")
+        raise
 
 
 @app.on_event("startup")
 async def _startup() -> None:
-    global _reaper_task
+    global _reaper_task, _warm_task, _warm_result
     if settings.bind_host not in {"127.0.0.1", "::1", "localhost"}:
         raise RuntimeError("The full agent is loopback-only. Use the isolated phone companion for remote access.")
     if len(settings.token) < 12 or settings.token == "change-me":
         raise RuntimeError("Set a strong APP_TOKEN in .env (run ./setup.sh)")
-    _reaper_task = asyncio.create_task(_reaper())
     if settings.enable_mcp:
         await mcp_bridge.initialize()
+    _reaper_task = asyncio.create_task(_reaper())
+    _warm_result = WarmResult("warming" if settings.ollama_warmup else "disabled")
+    _warm_task = asyncio.create_task(_background_warm()) if settings.ollama_warmup else None
 
 
 @app.on_event("shutdown")
 async def _shutdown() -> None:
-    if _reaper_task:
-        _reaper_task.cancel()
+    for task in (_warm_task, _reaper_task):
+        if task:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
     await BROWSER.close()
     if settings.enable_mcp:
         await mcp_bridge.shutdown()
@@ -187,32 +209,43 @@ async def health() -> dict[str, bool]:
     return {"ok": True}
 
 
-@app.get("/api/health/ready")
-async def health_ready() -> dict[str, object]:
-    checks = {}
-    # Ollama reachable
+def _filesystem_ready() -> dict[str, object]:
+    checks: dict[str, object] = {}
     try:
-        ok = await ollama.model_ready(settings.ollama_fast_model)
-        checks["ollama"] = ok
-    except Exception:
-        checks["ollama"] = False
-    # Disk space > 500MB
-    try:
-        st = shutil.disk_usage(settings.workspace)
-        free_mb = st.free // (1024 * 1024)
-        checks["disk_space_mb"] = free_mb
-        checks["disk_ok"] = free_mb > 500
-    except Exception:
-        checks["disk_ok"] = False
-    # Audit log writable
+        free_mib = shutil.disk_usage(settings.workspace).free // (1024 * 1024)
+        checks.update(disk_space_mb=free_mib, disk_ok=free_mib > 500)
+    except OSError:
+        checks.update(disk_space_mb=None, disk_ok=False)
     try:
         from .safety import AUDIT_LOG_DIR
         AUDIT_LOG_DIR.mkdir(parents=True, exist_ok=True)
-        checks["audit_log_writable"] = True
-    except Exception:
+        checks["audit_log_writable"] = os.access(AUDIT_LOG_DIR, os.W_OK)
+    except OSError:
         checks["audit_log_writable"] = False
-    all_ok = all(v for k, v in checks.items() if isinstance(v, bool))
-    return {"status": "ready" if all_ok else "degraded", "checks": checks}
+    return checks
+
+
+@app.get("/api/health/ready")
+async def health_ready() -> dict[str, object]:
+    (ollama_reachable, models), checks = await asyncio.gather(
+        local_model_status(), asyncio.to_thread(_filesystem_ready)
+    )
+    installed = ollama_reachable and all(models.values())
+    warm = _warm_result
+    checks.update(
+        ollama=installed, ollama_reachable=ollama_reachable, models=models,
+        warm_status=warm.status, warm_latency_ms=warm.latency_ms, warm_target_ms=WARM_LIMIT_MS,
+    )
+    ready = installed and checks["disk_ok"] and checks["audit_log_writable"]
+    if not ready:
+        status = "degraded"
+    elif warm.status in {"not_run", "warming"}:
+        status = "warming"
+    elif warm.status in {"ready", "disabled", "disabled_keep_alive"}:
+        status = "ready"
+    else:
+        status = "degraded"
+    return {"status": status, "checks": checks}
 
 
 @app.get("/api/ping", dependencies=[Depends(require_auth)])

@@ -54,6 +54,7 @@ class Settings:
     ollama_num_batch: int = 1024
     ollama_flash_attn: bool = True
     ollama_num_keep: int = 512
+    ollama_warmup: bool = True
 
     @property
     def downloads(self) -> Path:
@@ -107,6 +108,7 @@ def load() -> Settings:
         ollama_num_batch=int(_env("OLLAMA_NUM_BATCH", "1024")),
         ollama_flash_attn=_env("OLLAMA_FLASH_ATTN", "true").lower() in {"1", "true", "yes"},
         ollama_num_keep=int(_env("OLLAMA_NUM_KEEP", "512")),
+        ollama_warmup=_env("OLLAMA_WARMUP", "true").lower() in {"1", "true", "yes"},
     )
 
 
