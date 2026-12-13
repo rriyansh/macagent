@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>MacAgent | Phone</title><link rel="stylesheet" href="/phone-static/phone.css"><script src="/phone-static/phone.js" defer></script></head>
+<body><main>
+<p class="eyebrow">PRIVATE MAC COMPANION</p><h1>MacAgent</h1>
+<form id="pair">
+<label>Pairing token <input id="token" type="password" required pattern="[a-f0-9]{64}" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+<button>Connect</button>
+</form>
+<p id="status" role="status">Connect to your Mac.</p>
+<div id="controls" hidden>
+<section><h2>Open an app</h2><form id="apps"><label>Registered apps <select id="bundle" required></select></label><button>Open on Mac</button></form></section>
+<section><h2>Edit a workspace file</h2><form id="read"><label>File name <input id="filename" placeholder="notes.md" maxlength="119" required></label><button>Preview file</button></form>
+<form id="write" hidden>
+<p id="editing"></p><label>New text <textarea id="filetext" rows="6" maxlength="131072" required></textarea></label>
+<label class="check"><input id="agree" type="checkbox" required> Replace the original with this exact text</label><button>Save to Mac</button>
+</form></section>
+<section><h2>Chat</h2><p>Text only. Chat cannot run Mac actions or read your files.</p><div id="messages" role="log" aria-label="Chat history"></div>
+<form id="chat"><label>Message <textarea id="message" rows="2" maxlength="4000" required></textarea></label><button id="send">Send</button><button type="button" id="stop" hidden>Stop</button></form></section>
+<button type="button" id="disconnect">Disconnect</button>
+</div>
+</main></body></html>

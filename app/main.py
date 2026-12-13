@@ -10,7 +10,7 @@ import time
 from typing import AsyncIterator, Any
 
 from fastapi import Depends, FastAPI, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -108,6 +108,8 @@ _reaper_task: asyncio.Task | None = None
 @app.on_event("startup")
 async def _startup() -> None:
     global _reaper_task
+    if settings.bind_host not in {"127.0.0.1", "::1", "localhost"}:
+        raise RuntimeError("The full agent is loopback-only. Use the isolated phone companion for remote access.")
     if len(settings.token) < 12 or settings.token == "change-me":
         raise RuntimeError("Set a strong APP_TOKEN in .env (run ./setup.sh)")
     _reaper_task = asyncio.create_task(_reaper())
@@ -126,6 +128,9 @@ async def _shutdown() -> None:
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):  # type: ignore[no-untyped-def]
+    if (not request.client or request.client.host not in {"127.0.0.1", "::1"} or
+        request.url.hostname not in {"localhost", "127.0.0.1", "::1"}):
+        return JSONResponse({"error": "Desktop API is local-only; use the phone companion."}, status_code=403)
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"

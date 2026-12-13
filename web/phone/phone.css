@@ -1,0 +1,21 @@
+:root { color-scheme: dark; font: 100%/1.55 -apple-system,BlinkMacSystemFont,system-ui,sans-serif; background:#101014; color:#f4f4f6; }
+* { box-sizing:border-box; }
+body { margin:0; }
+main { max-width:40rem; margin:auto; padding:max(1.5rem,env(safe-area-inset-top)) max(1.25rem,env(safe-area-inset-right)) max(2rem,env(safe-area-inset-bottom)) max(1.25rem,env(safe-area-inset-left)); }
+.eyebrow { color:#a4c8ff; font-size:.75rem; letter-spacing:.13em; font-weight:600; margin-bottom:0; }
+h1 { font-size:clamp(2.2rem,8vw,3.3rem); margin:.1em 0 .5em; letter-spacing:-.045em; line-height:1.08; }
+h2 { font-size:1.13rem; margin:0 0 .65rem; }
+p { color:#c1c1cb; }
+section { padding:1.3rem 0; border-top:1px solid #34343e; }
+form { display:grid; gap:.65rem; margin-bottom:.45rem; min-width:0; }
+label { color:#dadbe1; display:grid; gap:.25rem; }
+input, textarea, select, button { font:inherit; color:inherit; min-width:0; }
+input:not([type=checkbox]), textarea, select { padding:.6rem .7rem; width:100%; border:1px solid #464655; border-radius:.55rem; background:#19191f; }
+textarea { resize:vertical; }
+button { border:1px solid #63677b; background:#232530; padding:.55rem .85rem; border-radius:.55rem; min-height:44px; justify-self:start; }
+button:disabled { opacity:.6; }
+:focus-visible { outline:2px solid #9dbdff; outline-offset:2px; }
+.check { display:flex; gap:.55rem; align-items:center; }
+#messages { white-space:pre-wrap; overflow-wrap:anywhere; max-height:45vh; overflow:auto; }
+#messages > p { margin:.5rem 0; }
+[hidden] { display:none !important; }

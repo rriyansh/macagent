@@ -33,7 +33,29 @@ The health request checks HTTP reachability only. For an end-to-end smoke test, 
 | [Ollama](app/llm.py) | Generates responses with the model configured in `.env`. |
 | [Tool policy](app/safety.py) | Checks local file paths. macOS controls depend on OS-level permissions. |
 
-Use it on a private network only; do not forward the port to the internet. For optional iPhone access, use a valid private HTTPS connection on your own Tailscale network. Verify the certificate before entering the token; Safari's **Add to Home Screen** makes it a PWA, not a native iOS app. Only grant macOS Accessibility, Automation, or Screen Recording permission for a feature you intend to use. Full Disk Access is not needed to start a chat.
+The desktop agent is loopback-only. Do not publish its port or proxy it through Tailscale or another remote service.
+
+## iPhone companion (private HTTPS)
+
+1. On the Mac, create a dedicated folder, such as `mkdir -p ~/MacAgentPhone`. Put only text files you want to edit from the phone there.
+2. In `.env`, set `PHONE_WORKSPACE`, choose the exact bundle IDs in `PHONE_APPS`, and set a separate `PHONE_TOKEN` generated with `python3 -c 'import secrets; print(secrets.token_hex(32))'`. Keep the token private.
+3. Start the separate companion with `./run.sh phone`. Use [Tailscale Serve](https://tailscale.com/kb/1312/serve) to share **only** `http://127.0.0.1:8766` on your own private tailnet, or use an equivalent authenticated private HTTPS proxy. On the Mac, `tailscale serve http://127.0.0.1:8766` keeps Serve in the foreground. Restrict tailnet access to the intended devices; never use Funnel or forward the port to the internet.
+4. On your iPhone, connect to that private network, open the HTTPS URL in Safari, and enter the token. The token is held only in the current page session.
+
+The phone can open allowlisted installed apps and preview existing UTF-8
+`.txt`, `.md`, or `.csv` files at the top level of the dedicated folder.
+Saving requires explicit approval and refuses a stale preview. It replaces the file with a private copy, so only use the dedicated folder for files whose ACLs or extended attributes you don’t need to preserve; there is no
+shell, browser automation, delete, upload, or access to other Mac folders
+through the companion. Launching an app does not remotely operate its UI.
+
+The default phone chat uses local Ollama with the configured fast model,
+streamed text, bounded history, and no tool round trips. Keep Ollama running
+on loopback port 11434 and pre-pull `OLLAMA_FAST_MODEL`. Actual latency
+depends on the model and Mac. To opt into NVIDIA, set
+`PHONE_PROVIDER=nvidia`, `NVIDIA_API_KEY`, and `NVIDIA_MODEL` on the Mac and
+restart the companion. This sends chat text and recent chat turns to NVIDIA,
+never the separately opened files or the phone token. Local mode never falls
+back to cloud automatically.
 
 ## Troubleshooting
 
@@ -50,4 +72,4 @@ python3 -m compileall -q app tests make_icons.py
 .venv/bin/python -m pytest -q
 ```
 
-GitHub Actions checks source syntax and checked-in configuration on Linux without starting tools, networking services, or a model. Phone access, native macOS permissions, and real inference require a Mac and are not covered by that check. See [architecture notes](docs/ARCHITECTURE.md) for implementation details.
+GitHub Actions checks source syntax, configuration, and local-only unit tests with mock model responses on Linux. Phone access, native macOS permissions, and real inference require a Mac and are not covered by that check. See [architecture notes](docs/ARCHITECTURE.md) for implementation details.
