@@ -319,3 +319,13 @@ body[data-theme="light"] #chat textarea { background: #fff9ff; }
   .pair-card { transition: transform .24s ease, box-shadow .24s ease; }
   .pair-card:hover { transform: perspective(55rem) rotateX(1.5deg) translateY(-2px); }
 }
+
+.catalog-toolbar, .app-catalog-list li { display: flex; justify-content: space-between; align-items: center; gap: .65rem; }
+.catalog-toolbar { margin: .65rem 0; }
+.catalog-toolbar .hint { margin: 0; overflow-wrap: anywhere; }
+.app-catalog-list { list-style: none; padding: 0; margin: 0; }
+.app-catalog-list li { padding: .55rem 0; border-block-end: 1px solid var(--line); }
+.app-catalog-list li > div { min-width: 0; overflow-wrap: anywhere; }
+.app-catalog-list strong, .app-catalog-list small { display: block; }
+.app-catalog-list small { color: var(--muted); }
+.app-catalog-list li > :last-child { flex: none; }

@@ -111,6 +111,8 @@ The phone companion remains text-only even when you choose the same model.
 
 ## iPhone companion (private HTTPS)
 
+**Apps:** The paired launcher can search installed app bundles under the Mac’s Applications, user Applications, and system Applications folders. Refresh rescans no more than once every 15 seconds. Results are bounded and omit paths; discovered apps remain blocked unless their bundle IDs are in `PHONE_APPS`. Apps elsewhere and running-process state are not included.
+
 1. On the Mac, create a dedicated folder, such as `mkdir -p ~/MacAgentPhone`. Put only text files you want to edit from the phone there.
 2. In `.env`, set `PHONE_WORKSPACE`, choose the exact bundle IDs in `PHONE_APPS`, and set a separate `PHONE_TOKEN` generated with `python3 -c 'import secrets; print(secrets.token_hex(32))'`. Keep the token private.
 3. Start the separate companion with `./run.sh phone`. Use [Tailscale Serve](https://tailscale.com/kb/1312/serve) to share **only** `http://127.0.0.1:8766` on your own private tailnet, or use an equivalent authenticated private HTTPS proxy. On the Mac, `tailscale serve http://127.0.0.1:8766` keeps Serve in the foreground. Restrict tailnet access to the intended devices; never use Funnel or forward the port to the internet.

@@ -18,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
 from .config import ROOT, settings
+from .phone_app_catalog import local_app_catalog
 from .phone_files import PREVIEW_TYPES, components, list_folder, open_directory
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -115,6 +116,28 @@ class Edit(BaseModel):
 @app.get("/api/phone/apps", dependencies=[Depends(_pair)])
 async def phone_apps():
     return {"apps": sorted(_apps())}
+
+
+def _catalog(refresh: bool = False):
+    discovered, truncated, cached = local_app_catalog(refresh=refresh)
+    allowed = _apps()
+    return {
+        "available": sys.platform == "darwin",
+        "cached": cached,
+        "truncated": truncated,
+        "apps": [{"bundle": bundle, "name": name, "launchable": bundle in allowed}
+                 for bundle, name in discovered],
+    }
+
+
+@app.get("/api/phone/app-catalog", dependencies=[Depends(_pair)])
+def phone_app_catalog():
+    return _catalog()
+
+
+@app.post("/api/phone/app-catalog/refresh", dependencies=[Depends(_pair)])
+def phone_app_catalog_refresh():
+    return _catalog(refresh=True)
 
 
 @app.post("/api/phone/open", dependencies=[Depends(_pair)])
