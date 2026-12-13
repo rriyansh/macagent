@@ -305,10 +305,10 @@ async def command(body: CommandIn) -> dict[str, object]:
 
     async def run_cmd() -> dict[str, object]:
         final_text = ""
-        async with run_lock:
-            async for event in agent.run(session, body.command):
-                if event.get("type") == "final":
-                    final_text = event.get("text", "")
+        # The queue already owns exactly one permit from run_lock.
+        async for event in agent.run(session, body.command):
+            if event.get("type") == "final":
+                final_text = event.get("text", "")
         return {"ok": True, "output": final_text or "Command executed with no text output."}
 
     try:
