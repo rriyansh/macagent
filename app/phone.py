@@ -203,6 +203,7 @@ async def phone_action_catalog(bundle: str = Query(min_length=3, max_length=140)
     return {"actions": phone_actions.actions(bundle) if sys.platform == "darwin" else []}
 
 
+@app.post("/api/phone/menu_action", dependencies=[Depends(_pair)])
 @app.post("/api/phone/action", dependencies=[Depends(_pair)])
 async def phone_action(body: AppAction):
     start = time.monotonic()

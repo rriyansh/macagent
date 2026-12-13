@@ -675,7 +675,7 @@ async function renderAppActions(bundle, version) {
       if (action.id === "clear" && !window.confirm("Clear Terminal scrollback on the Mac?")) return;
       button.disabled = true;
       try {
-        const response = await (await api("action", {bundle, action_id:action.id})).json();
+        const response = await (await api("menu_action", {bundle, action_id:action.id})).json();
         if (version === appPollVersion) by("action-result").textContent = response.ok ? "Action accepted by macOS." : response.stderr;
       } catch (error) {
         if (version === appPollVersion) by("action-result").textContent = error.message;

@@ -18,7 +18,7 @@ def test_actions_are_fixed_authenticated_and_audited(monkeypatch, tmp_path):
         return {"ok": True, "stderr": "", "stdout": "", "duration_ms": 1.2}
     monkeypatch.setattr(phone, "native_app_running", running)
     monkeypatch.setattr(phone_actions, "run", execute)
-    path = "/api/phone/action"
+    path = "/api/phone/menu_action"
     request = {"bundle":"com.apple.Notes", "action_id":"new-note"}
     assert api.post(path, json=request).status_code == 401
     assert api.post(path, json={**request, "script":"user-supplied"}, headers=AUTH).status_code == 422
