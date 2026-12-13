@@ -116,7 +116,9 @@ def resolve_safe(raw: str, write: bool = False) -> Path:
         if _within(p, deny):
             raise ToolError(f"path is protected: {p}")
     roots = [settings.workspace] if write else [settings.workspace, *settings.read_roots]
-    if not any(_within(p, r) for r in roots):
+    # Allow only the actual resolved path components. Keep case-insensitive
+    # matching for *denials* so alternate casing cannot evade protected roots.
+    if not any(p.is_relative_to(root.resolve()) for root in roots):
         allowed = ", ".join(str(r) for r in roots)
         raise ToolError(f"path outside allowed folders ({allowed})")
     return p
