@@ -140,6 +140,9 @@ for (const button of controls) button.addEventListener("click", () => {
   }
   if (button.dataset.panel === "apps-panel") loadAppCatalog();
   if (button.dataset.panel === "shortcuts-panel") loadShortcuts();
+
+  if (button.dataset.panel === "health-panel") void startHealth();
+  else stopHealth();
 });
 
 const appIconURLs = new Map();
@@ -461,6 +464,93 @@ by("run-shortcut").addEventListener("click", async event => {
   }
 });
 
+let healthStream = null;
+const healthFields = ["cpu", "memory", "disk", "battery", "network", "ollama"];
+const mib = value => new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(value / 1024);
+
+function stopHealth(message = "Health stream stopped.", preserveValues = false) {
+  const previous = healthStream;
+  healthStream = null;
+  previous?.abort();
+  by("restart-health").textContent = "Start stream";
+  by("health-status").textContent = message;
+  if (!preserveValues) {
+    for (const field of healthFields) by("health-" + field).textContent = "Unavailable";
+  }
+}
+
+function paintHealth(data) {
+  const paint = (field, text) => { by("health-" + field).textContent = text || "Unavailable"; };
+  const pair = (value, key) => value && Number.isFinite(value[key]) && Number.isFinite(value.total_mib)
+    ? mib(value[key]) + " / " + mib(value.total_mib) + " GiB" : "";
+  paint("cpu", Number.isFinite(data.cpu_percent) ? data.cpu_percent + "%" : "");
+  paint("memory", pair(data.memory, "active_mib"));
+  paint("disk", pair(data.disk, "used_mib"));
+  paint("battery", Number.isFinite(data.battery?.percent)
+    ? data.battery.percent + "% · " + data.battery.state : "");
+  paint("network", Number.isFinite(data.network?.received_mib) && Number.isFinite(data.network?.sent_mib)
+    ? mib(data.network.received_mib) + " GiB in · " + mib(data.network.sent_mib) + " GiB out" : "");
+  const state = data.ollama?.state;
+  const labels = { idle: "Reachable · no local model loaded", unknown: "State could not be verified",
+    unreachable: "Could not reach local Ollama", not_selected: "Not selected for phone chat" };
+  paint("ollama", state === "loaded" && Number.isInteger(data.ollama.local_models_loaded)
+    ? data.ollama.local_models_loaded + " local model(s) loaded" : labels[state]);
+  const label = by("health-status");
+  const summary = data.platform === "macos"
+    ? "Live on this session." : "Mac host metrics aren't available on this host.";
+  if (label.textContent !== summary) label.textContent = summary;
+}
+
+async function startHealth() {
+  if (healthStream || !paired || document.hidden || by("health-panel").hidden) return;
+  const current = new AbortController();
+  healthStream = current;
+  by("restart-health").textContent = "Stop stream";
+  by("health-status").textContent = "Connecting to health stream…";
+  const read = new TextDecoder();
+  let reader;
+  try {
+    const response = await api("health_stream", undefined, current.signal);
+    if (!response.headers.get("Content-Type")?.startsWith("text/event-stream") || !response.body)
+      throw new Error("Health stream is unavailable.");
+    reader = response.body.getReader();
+    let pending = "";
+    while (healthStream === current) {
+      const { done, value } = await reader.read();
+      if (healthStream !== current) return;
+      if (done) break;
+      pending += read.decode(value, { stream: true });
+      let split;
+      while ((split = pending.indexOf("\n\n")) >= 0) {
+        const frame = pending.slice(0, split);
+        if (frame.length > 8192) throw new Error("Invalid health stream frame.");
+        pending = pending.slice(split + 2);
+        if (!frame.startsWith("data: ")) continue;
+        const data = JSON.parse(frame.slice(6));
+        if (data?.type === "health") paintHealth(data);
+        if (data?.type === "ended") {
+          stopHealth("Stream ended. Start again to refresh these values.", true);
+          return;
+        }
+      }
+      if (pending.length > 8192) throw new Error("Invalid health stream frame.");
+    }
+    if (healthStream === current) stopHealth("Stream closed. Start again to refresh these values.", true);
+  } catch (error) {
+    if (healthStream === current) stopHealth(error.name === "AbortError"
+      ? "Health stream stopped." : "Health stream unavailable. Start again to retry.");
+  } finally {
+    reader?.releaseLock();
+  }
+}
+
+by("restart-health").addEventListener("click", () => {
+  if (healthStream) stopHealth();
+  else void startHealth();
+});
+window.addEventListener("pagehide", () => stopHealth());
+document.addEventListener("visibilitychange", () => { if (document.hidden && healthStream) stopHealth(); });
+
 function setConnection(connected) {
   const node = by("connection");
   node.dataset.state = connected ? "connected" : "disconnected";
@@ -556,6 +646,8 @@ window.addEventListener("pagehide", closeClipboardPanel);
 function disconnect() {
   closeClipboardPanel();
   clipboardTrigger.hidden = true;
+
+  stopHealth();
   stream?.abort();
   stream = null;
   by("send").disabled = false;

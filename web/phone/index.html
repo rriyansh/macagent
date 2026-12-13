@@ -33,6 +33,8 @@
       <button type="button" data-panel="chat-panel" aria-pressed="true" aria-controls="chat-panel">Chat</button>
       <button type="button" data-panel="apps-panel" aria-pressed="false" aria-controls="apps-panel">Apps</button>
       <button type="button" data-panel="shortcuts-panel" aria-pressed="false" aria-controls="shortcuts-panel">Shortcuts</button>
+
+      <button type="button" data-panel="health-panel" aria-pressed="false" aria-controls="health-panel">Health</button>
     </nav>
     <p id="status" class="hint" role="status"></p>
     <section id="quick-panel" aria-labelledby="quick-title" hidden>
@@ -74,6 +76,22 @@
       <select id="shortcut-choice" disabled><option value="">Choose a shortcut</option></select>
       <button id="run-shortcut" type="button" disabled>Run on Mac</button>
       <p id="shortcuts-status" class="hint" role="status" aria-live="polite"></p>
+    </section>
+    <section id="health-panel" aria-labelledby="health-title" hidden>
+      <div class="catalog-toolbar">
+        <h2 id="health-title">Mac health</h2>
+        <button type="button" id="restart-health" class="quiet">Start stream</button>
+      </div>
+      <p id="health-status" class="hint" role="status">Health stream stopped.</p>
+      <dl id="health-values">
+        <dt>CPU usage</dt><dd id="health-cpu">Unavailable</dd>
+        <dt>Active, wired and compressed memory</dt><dd id="health-memory">Unavailable</dd>
+        <dt>Data volume storage</dt><dd id="health-disk">Unavailable</dd>
+        <dt>Battery</dt><dd id="health-battery">Unavailable</dd>
+        <dt>Network counters (en interfaces)</dt><dd id="health-network">Unavailable</dd>
+        <dt>Local Ollama</dt><dd id="health-ollama">Unavailable</dd>
+      </dl>
+      <p class="hint">Aggregate read-only metrics. Streams refresh about every two seconds and end automatically.</p>
     </section>
   </div>
 </main>

@@ -344,3 +344,8 @@ body[data-theme="light"] #chat textarea { background: #fff9ff; }
 #quick-panel { margin-block: .65rem; }
 #quick-panel h2 { margin-block: .2rem; }
 #quick-reorder { margin-bottom: .35rem; }
+
+
+#health-values { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .65rem 1rem; }
+#health-values dt { color: var(--muted); }
+#health-values dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }

@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .config import ROOT, settings
 from .phone_app_catalog import local_app_catalog
-from . import audit, phone_actions, phone_activity, phone_clipboard, phone_quick, phone_shortcuts
+from . import audit, phone_actions, phone_activity, phone_clipboard, phone_quick, phone_shortcuts, phone_health
 from .phone_app_icons import phone_app_icon
 from .phone_files import PREVIEW_TYPES, components, list_folder, open_directory
 from .phone_status import running as native_app_running
@@ -33,6 +33,8 @@ TEXT_TYPES = {".txt", ".md", ".csv"}
 BUNDLE = re.compile(r"[a-zA-Z0-9]+(?:[.-][a-zA-Z0-9]+)+")
 TOKEN = re.compile(r"[a-f0-9]{64}")
 CHAT_SLOTS = asyncio.Semaphore(2)
+HEALTH_SLOTS = asyncio.Semaphore(2)
+HEALTH = phone_health.HealthSampler()
 CATALOG_SLOTS = asyncio.Semaphore(2)
 OLLAMA_BASE = "http://127.0.0.1:11434"
 MAX_MODEL_CATALOG = 256 * 1024
@@ -629,6 +631,36 @@ async def phone_clipboard_push(request: Request):
         raise HTTPException(415, "Only plain UTF-8 clipboard text is supported.") from error
     await _transfer_clipboard("push", request, encoded)
     return {"ok": True}
+
+@app.get("/api/phone/health_stream", dependencies=[Depends(_pair)])
+async def phone_health_stream(request: Request) -> StreamingResponse:
+    if HEALTH_SLOTS.locked():
+        raise HTTPException(429, "Two health streams are already open. Close one before retrying.")
+    await HEALTH_SLOTS.acquire()
+
+    async def events():
+        try:
+            for _ in range(phone_health.MAX_SAMPLES):
+                started = time.monotonic()
+                if await request.is_disconnected():
+                    return
+                try:
+                    _pair(request)
+                except HTTPException:
+                    # Revoked credentials cannot continue receiving samples.
+                    return
+                sample = await HEALTH.get(OLLAMA_BASE, _phone_provider())
+                try:
+                    _pair(request)
+                except HTTPException:
+                    return
+                yield "data: " + json.dumps({"type": "health", **sample}, separators=(",", ":")) + "\n\n"
+                await asyncio.sleep(max(0, phone_health.INTERVAL_SECONDS - (time.monotonic() - started)))
+            yield 'data: {"type":"ended"}\n\n'
+        finally:
+            HEALTH_SLOTS.release()
+
+    return StreamingResponse(events(), media_type="text/event-stream", headers={"X-Accel-Buffering": "no"})
 
 
 @app.get("/api/phone/status", dependencies=[Depends(_pair)])
