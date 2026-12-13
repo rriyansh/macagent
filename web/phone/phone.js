@@ -280,7 +280,8 @@ function showApps() {
     const title = document.createElement("strong");
     const detail = document.createElement("small");
     title.textContent = app.name;
-    detail.textContent = app.bundle + (app.unverified ? " · Installation unverified" : "");
+    detail.textContent = app.unverified ? "Installation unverified" : app.launchable ? "Ready to open" : "Launch not permitted";
+    title.title = app.bundle;
     info.append(title, detail);
     const action = document.createElement(app.launchable ? "button" : "span");
     action.className = app.launchable ? "quiet" : "hint";
@@ -291,38 +292,43 @@ function showApps() {
       action.addEventListener("click", () => openApp(app.bundle, action));
     } else {
       action.textContent = "Not allowed";
+      detail.hidden = true;
     }
     row.append(appIconElement(app), info, action);
     list.append(row);
   }
   if (!visible.length) {
     const row = document.createElement("li");
+    row.className = "catalog-empty";
     row.textContent = query ? "No apps match your search." : "No apps found.";
     list.append(row);
   }
   observeAppIcons();
 }
 
-async function loadAppCatalog(refresh = false) {
-  if (!paired || (appCatalog && !refresh)) return;
+async function loadAppCatalog(refresh = false, background = false) {
+  if (!paired || (appCatalog && !refresh && !background)) return;
   const owner = token;
-  const request = ++catalogGeneration;
   const button = by("refresh-apps");
   const label = by("app-catalog-status");
+  if (button.disabled) return;
+  const request = ++catalogGeneration;
   button.disabled = true;
-  label.textContent = "Checking installed apps…";
+  if (!background) label.textContent = "Checking installed apps…";
   try {
     const result = await (await api(refresh ? "app-catalog/refresh" : "app-catalog", refresh ? {} : undefined)).json();
     if (owner !== token || request !== catalogGeneration) return;
     const discovered = Array.isArray(result.apps) ? result.apps.filter(app => app &&
       typeof app.bundle === "string" && typeof app.name === "string") : [];
-    appCatalog = {available:result.available === true, apps:discovered};
+    const next = {available:result.available === true, apps:discovered};
+    const changed = JSON.stringify(appCatalog) !== JSON.stringify(next);
+    appCatalog = next;
     label.textContent = !appCatalog.available ? "App discovery requires macOS."
       : result.cached && refresh ? "Recently scanned; showing current results."
       : result.truncated ? "App scan reached its limit." : "Installed apps";
-    showApps();
+    if (changed) showApps();
   } catch (error) {
-    if (owner === token && request === catalogGeneration) label.textContent = error.message;
+    if (!background && owner === token && request === catalogGeneration) label.textContent = error.message;
   } finally {
     if (request === catalogGeneration) button.disabled = false;
   }
@@ -368,6 +374,9 @@ async function showModels(initial) {
 
 by("app-search").addEventListener("input", showApps);
 by("refresh-apps").addEventListener("click", () => loadAppCatalog(true));
+window.setInterval(() => {
+  if (!document.hidden && !by("apps-panel").hidden) void loadAppCatalog(false, true);
+}, 15000);
 
 async function api(path, body, signal) {
   let response;

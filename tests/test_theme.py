@@ -16,4 +16,8 @@ def test_ui_styles_use_shared_monochrome_palette():
     assert "#0A0A0A" in palette and "outline-offset: 2px" in palette
     assert "/phone/palette.css" in (ROOT / "index.html").read_text()
     assert "/phone-static/palette.css" in (ROOT / "phone/index.html").read_text()
-    assert "filter: grayscale(1)" in (ROOT / "phone/phone.css").read_text()
+    css = (ROOT / "phone/phone.css").read_text()
+    for rule in re.finditer(r"([^{}]+)\{([^{}]*)\}", css):
+        if re.search(r"hsl\(", rule[2]):
+            assert rule[1].strip().startswith("#apps-panel ")
+    assert ".catalog-icon img { filter: grayscale" not in css

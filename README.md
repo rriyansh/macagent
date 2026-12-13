@@ -117,6 +117,20 @@ UI has no Files tab; its authenticated file routes remain available to
 existing clients within the configured workspace. Updates require an
 explicit review and an unchanged file revision.
 
+The Apps tab shows compact tiles with native full-color icons and refreshes while
+visible. Permissions still come from the Mac. To apply the optional launcher
+preset to matching installed apps, run this from the repo and restart the phone
+companion:
+
+```sh
+.venv/bin/python -m app.phone_launcher_setup
+```
+
+The preset replaces only the local `PHONE_LAUNCH_APPS` setting. Existing
+`PHONE_APPS` entries still work. Apps added by the preset can open and show their running status; they do not
+gain menu actions, native window preview, or data access. Missing and
+ambiguous matches are reported without guessing bundle IDs.
+
 ### Optional integrations
 
 - **Hosted phone chat:** `PHONE_PROVIDER=nvidia` uses the configured

@@ -61,6 +61,12 @@ def _apps() -> set[str]:
     return {item.strip() for item in os.getenv("PHONE_APPS", "").split(",") if BUNDLE.fullmatch(item.strip())}
 
 
+def _launch_apps() -> set[str]:
+    extra = os.getenv("PHONE_LAUNCH_APPS", "").split(",")
+    return _apps() | {value for item in extra if (value := item.strip())
+                      and len(value) <= 140 and BUNDLE.fullmatch(value)}
+
+
 def _workspace() -> Path:
     root = os.getenv("PHONE_WORKSPACE", "")
     if not root:
@@ -140,12 +146,12 @@ class Edit(BaseModel):
 
 @app.get("/api/phone/apps", dependencies=[Depends(_pair)])
 async def phone_apps():
-    return {"apps": sorted(_apps())}
+    return {"apps": sorted(_launch_apps())}
 
 
 def _catalog(refresh: bool = False):
     discovered, truncated, cached = local_app_catalog(refresh=refresh)
-    allowed = _apps()
+    allowed = _launch_apps()
     return {
         "available": sys.platform == "darwin",
         "cached": cached,
@@ -167,7 +173,7 @@ def phone_app_catalog_refresh():
 
 @app.get("/api/phone/app-status", dependencies=[Depends(_pair)])
 async def phone_app_status(bundle: str = Query(min_length=3, max_length=140)):
-    if bundle not in _apps():
+    if bundle not in _launch_apps():
         raise HTTPException(403, "App not on the Mac's allowlist.")
     if sys.platform != "darwin":
         return {"bundle": bundle, "running": None}
@@ -349,7 +355,7 @@ async def phone_open(body: AppOpen, request: Request):
     started = time.monotonic()
     result = "failed"
     try:
-        if body.bundle not in _apps():
+        if body.bundle not in _launch_apps():
             result = "denied"
             raise HTTPException(403, "App not on the Mac's allowlist.")
         if sys.platform != "darwin":
