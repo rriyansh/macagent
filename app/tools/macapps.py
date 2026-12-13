@@ -5,6 +5,8 @@ import json
 import plistlib
 import re
 import subprocess
+import sys
+from html import escape
 import time
 from pathlib import Path
 from typing import Any
@@ -1009,6 +1011,59 @@ async def reload_workflows(a: Args) -> str:
     return f"Reloaded {len(workflows)} workflows"
 
 
+_CREATE_NOTE_SCRIPT = """on run argv
+    set noteTitle to text 7 thru -1 of item 1 of argv
+    set noteBody to item 2 of argv
+    tell application id "com.apple.Notes"
+        set targetFolder to default folder of default account
+        make new note at targetFolder with properties {name:noteTitle, body:noteBody}
+    end tell
+end run
+"""
+
+
+async def create_note(a: Args) -> str:
+    """Create a new note only, in the default Notes folder after review."""
+    if sys.platform != "darwin":
+        raise ToolError("Creating Apple Notes requires macOS.")
+    title = str(a.get("title", "")).strip()
+    content = str(a.get("content", ""))
+    if not title or len(title) > 120 or any(ord(ch) < 32 for ch in title):
+        raise ToolError("Provide a one-line note title of 1–120 characters.")
+    try:
+        content_size = len(content.encode("utf-8"))
+        title.encode("utf-8")
+    except UnicodeError:
+        raise ToolError("Note title and body must be valid UTF-8.") from None
+    if content_size > 8192 or "\x00" in content:
+        raise ToolError("Note body must be UTF-8 text of at most 8 KiB, with no NUL characters.")
+    body = f"<div><b>{escape(title)}</b></div><div>" + "<br>".join(
+        escape(line) for line in content.split("\n")
+    ) + "</div>"
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "/usr/bin/osascript", "-", "title:" + title, body,
+            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+    except OSError:
+        raise ToolError("Apple Notes automation could not be started.") from None
+    try:
+        await asyncio.wait_for(proc.communicate(_CREATE_NOTE_SCRIPT.encode("utf-8")), timeout=10)
+    except (TimeoutError, asyncio.CancelledError) as error:
+        try:
+            proc.kill()
+        except ProcessLookupError:
+            pass
+        await proc.wait()
+        if isinstance(error, asyncio.CancelledError):
+            raise
+        raise ToolError("Apple Notes did not respond; check Notes before retrying.") from None
+    if proc.returncode != 0:
+        raise ToolError("Could not create the note. Check Notes, its default account, and macOS Automation permissions.")
+    return "Created a note in the default Apple Notes folder."
+
+
 def _guarded(run):
     async def wrapper(args: Args) -> str:
         if not settings.app_control:
@@ -1020,6 +1075,7 @@ def _guarded(run):
 TOOLS = [
     Tool("list_apps", "USE when user asks to list, enumerate, or discover installed macOS applications. DO NOT use for launching, quitting, or controlling apps. Returns app names, bundle IDs, versions, categories, and running status.", {"query": prop("string", "optional name/category filter")}, (), "discovering apps", _guarded(list_apps)),
     Tool("list_apps_json", "USE when user wants structured JSON list of installed apps with running status. DO NOT use for launching or quitting apps.", {"query": prop("string", "optional filter")}, (), "discovering apps", _guarded(list_apps_json)),
+    Tool("create_note", "Create a new Apple Note in the user's default folder. Desktop only; requires review and approval.", {"title": prop("string", "note title, 1–120 characters"), "content": prop("string", "note body, plain text up to 8 KiB")}, ("title", "content"), "creating Apple Note", _guarded(create_note), risk_level="high"),
     Tool("launch_app", "USE when user asks to open, launch, or start a macOS application by name. DO NOT use for quitting or bringing to front (use focus_app instead). Supports fuzzy name matching (e.g. 'notes' -> 'Notes').", {"name": prop("string", "application name")}, ("name",), "launching app", _guarded(launch_app)),
     Tool("focus_app", "USE when user asks to bring an application to the foreground or make it the active window. DO NOT use for launching (use launch_app if not running) or quitting.", {"name": prop("string", "application name")}, ("name",), "focusing app", _guarded(focus_app)),
     Tool("quit_app", "USE when user asks to quit or close a macOS application. System-critical processes (loginwindow, Dock, Finder, WindowServer, kernel_task, etc.) are protected and cannot be quit. Requires iPhone approval.", {"name": prop("string", "application name")}, ("name",), "quitting app", _guarded(quit_app), risk_level="high"),

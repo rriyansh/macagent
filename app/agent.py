@@ -6,6 +6,7 @@ import difflib
 import json
 import re
 import time
+from uuid import uuid4
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, AsyncIterator
@@ -18,6 +19,11 @@ from . import audit
 from .tools import TOOLS
 from .tools.base import Tool
 
+MAX_TOOL_STEPS = 10
+MAX_TOOL_CALLS = 10
+PARALLEL_TOOL_CALLS = 3
+CALL_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
+TOOL_UNSUPPORTED = re.compile(r"does not support tools|doesn't support tools|tool calling (?:is )?not supported", re.I)
 FILE_RE = re.compile(r"\[file: ([^\]]+)\]")
 ATTEMPT_RE = re.compile(r'"(?:name|tool)"\s*:.*"(?:arguments|parameters|args)"', re.S)
 ARG_ALIASES = {
@@ -113,7 +119,7 @@ def _to_call(obj: dict[str, Any], call_id: str | None = None) -> ToolCall | None
     name = obj.get("name") or obj.get("tool") or obj.get("tool_name") or obj.get("action")
     args: Any = next((obj[k] for k in ("arguments", "parameters", "args", "input", "action_input") if k in obj), {})
     if isinstance(args, str):
-        args = _loads(args) or {}
+        args = _loads(args)
     if not isinstance(name, str) or not isinstance(args, dict):
         return None
     return ToolCall(name, args, call_id)
@@ -180,15 +186,38 @@ def prune_history(history: list[dict[str, Any]], budget: int, max_turns: int = 8
         del history[0:2]
 
 
-def fit(messages: list[dict[str, Any]], limit: int) -> None:
-    for m in messages[1:-1]:
-        is_obs = m["role"] == "tool" or (m["role"] == "user" and str(m["content"]).startswith("TOOL_RESULT"))
-        if is_obs and len(m["content"]) > 400:
-            m["content"] = m["content"][:400] + " ...[pruned]"
+def _is_observation(message: dict[str, Any]) -> bool:
+    return message["role"] == "tool" or (
+        message["role"] == "user" and str(message.get("content", "")).startswith("TOOL_RESULT ")
+    )
+
+
+def fit(messages: list[dict[str, Any]], limit: int, current_user: dict[str, Any] | None = None) -> None:
+    for m in messages[1:]:
+        if m is not current_user and _is_observation(m) and len(m["content"]) > 400:
+            if m["role"] == "tool":
+                m["content"] = m["content"][:400] + " ...[pruned]"
+            else:
+                try:
+                    result = json.loads(m["content"].removeprefix("TOOL_RESULT "))
+                except ValueError:
+                    continue
+                if isinstance(result, dict) and isinstance(result.get("content"), str):
+                    result["content"] = result["content"][:300] + " ...[pruned]"
+                    m["content"] = "TOOL_RESULT " + json.dumps(result)
     while est_tokens(messages) > limit and len(messages) > 3:
-        del messages[1]
-    while len(messages) > 2 and messages[1]["role"] == "tool":
-        del messages[1]
+        start = 2 if messages[1] is current_user else 1
+        end = start + 1
+        if messages[start]["role"] == "user" and not _is_observation(messages[start]):
+            # Prune prior history as a user/assistant pair; keep this turn's user message.
+            if end < len(messages) and messages[end]["role"] == "assistant":
+                end += 1
+        # Never keep half of a tool exchange in an Ollama follow-up.
+        while end < len(messages) and _is_observation(messages[end]):
+            end += 1
+        if end >= len(messages) or any(item is current_user for item in messages[start:end]):
+            break
+        del messages[start:end]
 
 
 APP_NAME_HINT = (
@@ -213,8 +242,9 @@ def system_prompt() -> str:
         "- Be warm, polite, and proactive in helping the user.\n\n"
         "CORE RULES:\n"
         "1. Use tools for anything involving files, folders, commands, apps, system metrics, or the web. Never invent file contents.\n"
-        "2. Call ONE tool at a time and wait for its TOOL_RESULT before proceeding.\n"
-        "3. To call a tool, reply with ONLY valid JSON: {\"name\": \"tool_name\", \"arguments\": {...}}\n"
+        "2. Group only independent tool calls; wait for results before dependent calls.\n"
+        "3. Use the provided tool schema. If none is provided, use valid JSON only: "
+        "{\"name\": \"tool_name\", \"arguments\": {...}}\n"
         "4. If a tool returns ERROR, fix the arguments and retry once. If it still fails, explain the problem to the user.\n"
         "5. Deleting files needs user approval: call delete_path, then tell the user to tap Approve on their phone.\n"
         f"{APP_NAME_HINT}\n\n"
@@ -245,11 +275,36 @@ def _native_call(raw: Any) -> ToolCall | None:
     fn = raw.get("function") if isinstance(raw, dict) else None
     if not isinstance(fn, dict) or not isinstance(fn.get("name"), str):
         return None
-    call_id = raw.get("id")
-    args = fn.get("arguments") or {}
+    supplied_id = raw.get("id")
+    call_id = supplied_id if isinstance(supplied_id, str) and CALL_ID.fullmatch(supplied_id) else None
+    args = fn.get("arguments", {})
     if isinstance(args, str):
-        args = _loads(args) or {}
+        args = _loads(args)
     return ToolCall(fn["name"], args, call_id) if isinstance(args, dict) else None
+
+
+def _identify_calls(calls: list[ToolCall], seen: set[str], limit: int) -> list[ToolCall]:
+    selected: list[ToolCall] = []
+    this_exchange: set[str] = set()
+    for call in calls:
+        if len(selected) >= limit:
+            break
+        # Repeated explicit provider IDs are retransmissions/ambiguity, not new actions.
+        provided = call.call_id
+        if provided is not None and provided in this_exchange:
+            continue
+        if provided is not None:
+            this_exchange.add(provided)
+        call_id = provided if provided and provided not in seen else f"call_{uuid4().hex}"
+        seen.add(call_id)
+        selected.append(ToolCall(call.name, call.arguments, call_id))
+    return selected
+
+
+def _assistant_call(call: ToolCall, index: int) -> dict[str, Any]:
+    return {"id": call.call_id, "type": "function", "function": {
+        "index": index, "name": call.name, "arguments": call.arguments,
+    }}
 
 
 async def _record_tool(name: str, args: dict, risk: str, result: str, started: float) -> None:
@@ -277,11 +332,15 @@ async def _execute(tool: Tool, args: dict[str, Any]) -> str:
     return result
 
 
-async def _execute_parallel(tool_calls: list[ToolCall], tools_map: dict[str, Tool]) -> list[tuple[str, str, str, dict[str, Any]]]:
+async def _execute_parallel(
+    tool_calls: list[ToolCall], tools_map: dict[str, Tool], allowed_mcp: set[str],
+) -> list[tuple[str, str, str, dict[str, Any]]]:
     """Execute multiple tool calls in parallel. Returns list of (call_id, name, observation, args)."""
     async def run_one(call: ToolCall) -> tuple[str, str, str, dict[str, Any]]:
         # MCP tool calls route to mcp_bridge
         if call.name.startswith("mcp_"):
+            if call.name not in allowed_mcp:
+                return call.call_id or "", call.name, "ERROR: MCP tool was not advertised for this request.", {}
             started = time.monotonic()
             obs = "ERROR: MCP call did not complete"
             try:
@@ -306,7 +365,11 @@ async def _execute_parallel(tool_calls: list[ToolCall], tools_map: dict[str, Too
             return call.call_id or call.name, call.name, f"CONFIRMATION_REQUIRED:{cid}:{desc}", args
         return call.call_id or call.name, call.name, obs, args
 
-    return await asyncio.gather(*(run_one(c) for c in tool_calls))
+    results = []
+    for offset in range(0, len(tool_calls), PARALLEL_TOOL_CALLS):
+        batch = tool_calls[offset:offset + PARALLEL_TOOL_CALLS]
+        results.extend(await asyncio.gather(*(run_one(call) for call in batch)))
+    return results
 
 
 class Agent:
@@ -315,29 +378,41 @@ class Agent:
 
     async def run(self, session: Session, user_text: str) -> AsyncIterator[Event]:
         session.touched = time.time()
+        current_user = {"role": "user", "content": user_text}
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": system_prompt()},
             *session.history,
-            {"role": "user", "content": user_text},
+            current_user,
         ]
         files: list[str] = []
         final, last_obs = "", ""
         empty_retries = bad_format = 0
         tools_map = {t.name: t for t in TOOLS.values()}
+        native = self.native
+        seen_ids: set[str] = set()
+        remaining = MAX_TOOL_CALLS
         try:
-            for iteration in range(settings.max_steps):
-                fit(messages, settings.prompt_budget)
+            for _ in range(min(settings.max_steps, MAX_TOOL_STEPS)):
+                fit(messages, settings.prompt_budget, current_user)
                 yield {"type": "status", "text": "thinking..."}
                 content, native_raw, streamed = "", [], 0
                 try:
-                    schemas = [t.schema() for t in TOOLS.values()] if self.native else None
-                    if settings.enable_mcp:
+                    schemas = [t.schema() for t in TOOLS.values()] if native else None
+                    allowed_mcp: set[str] = set()
+                    if schemas is not None and settings.enable_mcp:
                         mcp_tools = await mcp_bridge.get_tools()
-                        if mcp_tools:
-                            schemas = (schemas or []) + mcp_tools
+                        allowed_mcp = {tool["function"]["name"] for tool in mcp_tools}
+                        schemas += mcp_tools
                     async for chunk in ollama.route_and_stream(messages, user_text, schemas):
                         msg = chunk.get("message") or {}
-                        native_raw.extend(msg.get("tool_calls") or [])
+                        batch = msg.get("tool_calls")
+                        if isinstance(batch, list) and len(native_raw) < MAX_TOOL_CALLS:
+                            for raw in batch[:MAX_TOOL_CALLS]:
+                                call = _native_call(raw)
+                                if call is not None:
+                                    native_raw.append(call)
+                                    if len(native_raw) == MAX_TOOL_CALLS:
+                                        break
                         piece = msg.get("content") or ""
                         if piece:
                             content += piece
@@ -345,14 +420,16 @@ class Agent:
                                 yield {"type": "token", "text": content[streamed:]}
                                 streamed = len(content)
                 except OllamaError as exc:
-                    if self.native and "tool" in str(exc).lower():
-                        self.native = False
+                    if schemas and not seen_ids and TOOL_UNSUPPORTED.search(str(exc)):
+                        native = False
                         continue
                     raise
 
-                calls = [c for c in map(_native_call, native_raw) if c]
-                if not calls:
-                    calls = extract_tool_calls(content)
+                candidates = native_raw or extract_tool_calls(content)
+                if candidates and not remaining:
+                    final = f"I hit the tool-call limit. Last result:\n{last_obs[:600]}"
+                    break
+                calls = _identify_calls(candidates, seen_ids, remaining)
                 if not calls:
                     text = content.strip()
                     if not text and empty_retries < 1:
@@ -367,19 +444,18 @@ class Agent:
                     final = text or "I could not produce an answer."
                     break
 
-                # Limit to 3 parallel tool calls per iteration
-                calls = calls[:3]
+                remaining -= len(calls)
                 assistant: dict[str, Any] = {"role": "assistant", "content": content}
-                if native_raw:
-                    assistant["tool_calls"] = native_raw[:3]
+                if native:
+                    if not native_raw:
+                        assistant["content"] = ""
+                    assistant["tool_calls"] = [_assistant_call(call, i) for i, call in enumerate(calls)]
                 messages.append(assistant)
 
-                # Execute tools in parallel
-                results = await _execute_parallel(calls, tools_map)
+                results = await _execute_parallel(calls, tools_map, allowed_mcp)
 
                 for call_id, name, obs, args in results:
                     tool = tools_map.get(name)
-                    is_mcp = name.startswith("mcp_")
                     yield {"type": "tool", "name": name, "label": tool.label if tool else name, "args": _brief(args)}
                     if obs.startswith("CONFIRMATION_REQUIRED:"):
                         _, cid, desc = obs.split(":", 2)
@@ -389,8 +465,11 @@ class Agent:
                     obs = obs[: settings.tool_output_chars]
                     last_obs = obs
                     yield {"type": "result", "name": name, "ok": not obs.startswith("ERROR"), "text": obs[:300]}
-                    # Tool result message with matching call_id for Ollama
-                    messages.append({"role": "tool", "tool_call_id": call_id, "tool_name": name, "content": obs})
+                    result_message = {"tool_call_id": call_id, "tool_name": name, "content": obs}
+                    if native:
+                        messages.append({"role": "tool", **result_message})
+                    else:
+                        messages.append({"role": "user", "content": "TOOL_RESULT " + json.dumps(result_message)})
 
             else:
                 final = f"I hit the step limit. Last result:\n{last_obs[:600]}"
