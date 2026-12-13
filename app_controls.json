@@ -1,0 +1,62 @@
+{
+  "com.apple.Notes": [
+    {
+      "id": "new-note",
+      "label": "New Note",
+      "applescript": "tell application id \"com.apple.Notes\" to make new note"
+    },
+    {
+      "id": "search",
+      "label": "Search",
+      "applescript": "tell application \"System Events\"\n    set matches to every application process whose bundle identifier is \"com.apple.Notes\"\n    if (count of matches) is not 1 then error \"Target app unavailable\"\n    tell item 1 of matches\n        click menu item \"Search\" of menu \"Edit\" of menu bar 1\n    end tell\nend tell"
+    }
+  ],
+  "com.microsoft.VSCode": [
+    {
+      "id": "command-palette",
+      "label": "Command Palette",
+      "applescript": "tell application \"System Events\"\n    set matches to every application process whose bundle identifier is \"com.microsoft.VSCode\"\n    if (count of matches) is not 1 then error \"Target app unavailable\"\n    tell item 1 of matches\n        click menu item \"Command Palette...\" of menu \"View\" of menu bar 1\n    end tell\nend tell"
+    },
+    {
+      "id": "new-file",
+      "label": "New File",
+      "applescript": "tell application \"System Events\"\n    set matches to every application process whose bundle identifier is \"com.microsoft.VSCode\"\n    if (count of matches) is not 1 then error \"Target app unavailable\"\n    tell item 1 of matches\n        click menu item \"New File\" of menu \"File\" of menu bar 1\n    end tell\nend tell"
+    }
+  ],
+  "com.brave.Browser": [
+    {
+      "id": "new-tab",
+      "label": "New Tab",
+      "applescript": "tell application \"System Events\"\n    set matches to every application process whose bundle identifier is \"com.brave.Browser\"\n    if (count of matches) is not 1 then error \"Target app unavailable\"\n    tell item 1 of matches\n        click menu item \"New Tab\" of menu \"File\" of menu bar 1\n    end tell\nend tell"
+    },
+    {
+      "id": "address-bar",
+      "label": "Address Bar",
+      "applescript": "tell application \"System Events\"\n    set matches to every application process whose bundle identifier is \"com.brave.Browser\"\n    if (count of matches) is not 1 then error \"Target app unavailable\"\n    tell item 1 of matches\n        click menu item \"Open Location…\" of menu \"File\" of menu bar 1\n    end tell\nend tell"
+    }
+  ],
+  "com.apple.Terminal": [
+    {
+      "id": "new-window",
+      "label": "New Window",
+      "applescript": "tell application \"System Events\"\n    set matches to every application process whose bundle identifier is \"com.apple.Terminal\"\n    if (count of matches) is not 1 then error \"Target app unavailable\"\n    tell item 1 of matches\n        click menu item \"New Window\" of menu \"Shell\" of menu bar 1\n    end tell\nend tell"
+    },
+    {
+      "id": "clear",
+      "label": "Clear",
+      "applescript": "tell application \"System Events\"\n    set matches to every application process whose bundle identifier is \"com.apple.Terminal\"\n    if (count of matches) is not 1 then error \"Target app unavailable\"\n    tell item 1 of matches\n        click menu item \"Clear Scrollback\" of menu \"Edit\" of menu bar 1\n    end tell\nend tell"
+    }
+  ],
+  "com.hnc.Discord": [
+    {
+      "id": "quick-switcher",
+      "label": "Quick Switcher",
+      "applescript": "tell application \"System Events\"\n    set matches to every application process whose bundle identifier is \"com.hnc.Discord\"\n    if (count of matches) is not 1 then error \"Target app unavailable\"\n    tell item 1 of matches\n        click menu item \"Quick Switcher\" of menu \"Edit\" of menu bar 1\n    end tell\nend tell"
+    },
+    {
+      "id": "search",
+      "label": "Search",
+      "applescript": "tell application \"System Events\"\n    set matches to every application process whose bundle identifier is \"com.hnc.Discord\"\n    if (count of matches) is not 1 then error \"Target app unavailable\"\n    tell item 1 of matches\n        click menu item \"Search\" of menu \"Edit\" of menu bar 1\n    end tell\nend tell"
+    }
+  ]
+}

@@ -237,6 +237,33 @@ function stopAppStatus() {
   ++appPollVersion;
   activeBundle = "";
   by("active-app").hidden = true;
+  by("active-actions").replaceChildren();
+  by("action-result").textContent = "";
+}
+
+async function renderAppActions(bundle, version) {
+  const result = await (await api("actions?bundle=" + encodeURIComponent(bundle))).json();
+  if (version !== appPollVersion || !paired) return;
+  const row = by("active-actions");
+  row.replaceChildren();
+  for (const action of result.actions || []) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "quiet";
+    button.textContent = action.label;
+    button.addEventListener("click", async () => {
+      if (version !== appPollVersion || !paired) return;
+      if (action.id === "clear" && !window.confirm("Clear Terminal scrollback on the Mac?")) return;
+      button.disabled = true;
+      try {
+        const response = await (await api("action", {bundle, action_id:action.id})).json();
+        if (version === appPollVersion) by("action-result").textContent = response.ok ? "Action accepted by macOS." : response.stderr;
+      } catch (error) {
+        if (version === appPollVersion) by("action-result").textContent = error.message;
+      } finally { button.disabled = false; }
+    });
+    row.append(button);
+  }
 }
 
 document.addEventListener("macagent:app-opened", event => {
@@ -248,6 +275,7 @@ document.addEventListener("macagent:app-opened", event => {
   by("active-app").hidden = false;
   by("active-bundle").textContent = bundle;
   by("active-state").textContent = "Checking…";
+  void renderAppActions(bundle, version).catch(() => {});
   const poll = async () => {
     if (version !== appPollVersion || !paired || !activeBundle) return;
     if (document.visibilityState === "visible" && !by("apps-panel").hidden) {

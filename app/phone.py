@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .config import ROOT, settings
 from .phone_app_catalog import local_app_catalog
-from . import phone_activity
+from . import audit, phone_actions, phone_activity
 from .phone_files import PREVIEW_TYPES, components, list_folder, open_directory
 from .phone_status import running as native_app_running
 
@@ -109,6 +109,12 @@ class AppOpen(BaseModel):
     bundle: str = Field(min_length=3, max_length=140)
 
 
+class AppAction(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    bundle: str = Field(min_length=3, max_length=140)
+    action_id: str = Field(pattern=r"^[a-z0-9-]{1,48}$")
+
+
 class Edit(BaseModel):
     name: str = Field(max_length=119)
     content: str = Field(max_length=MAX_FILE)
@@ -150,6 +156,41 @@ async def phone_app_status(bundle: str = Query(min_length=3, max_length=140)):
     if sys.platform != "darwin":
         return {"bundle": bundle, "running": None}
     return {"bundle": bundle, "running": await native_app_running(bundle)}
+
+
+@app.get("/api/phone/actions", dependencies=[Depends(_pair)])
+async def phone_action_catalog(bundle: str = Query(min_length=3, max_length=140)):
+    if bundle not in _apps():
+        raise HTTPException(403, "App not on the Mac's allowlist.")
+    return {"actions": phone_actions.actions(bundle) if sys.platform == "darwin" else []}
+
+
+@app.post("/api/phone/action", dependencies=[Depends(_pair)])
+async def phone_action(body: AppAction):
+    start = time.monotonic()
+    ok = False
+    try:
+        await asyncio.to_thread(audit.check_writable)
+    except OSError as error:
+        raise HTTPException(503, "Private audit log is unavailable; action did not run.") from error
+    try:
+        if body.bundle not in _apps():
+            raise HTTPException(403, "App not on the Mac's allowlist.")
+        if not any(item["id"] == body.action_id for item in phone_actions.actions(body.bundle)):
+            raise HTTPException(404, "Action not supported for this app.")
+        if sys.platform != "darwin":
+            raise HTTPException(501, "Native menu actions require macOS.")
+        if not await native_app_running(body.bundle):
+            raise HTTPException(409, "Open the approved app on the Mac first.")
+        result = await phone_actions.run(body.bundle, body.action_id)
+        ok = result["ok"]
+        return result
+    finally:
+        try:
+            await asyncio.to_thread(audit.record, "app_action", body.model_dump(), "medium",
+                                    ok, (time.monotonic() - start) * 1000, "phone")
+        except OSError as error:
+            raise HTTPException(503, "Audit write failed. Check the Mac before retrying.") from error
 
 
 @app.get("/api/phone/activity", dependencies=[Depends(_pair)])
