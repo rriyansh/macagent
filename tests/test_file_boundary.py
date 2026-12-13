@@ -20,3 +20,12 @@ def test_case_variant_sibling_is_not_a_permitted_workspace(tmp_path, monkeypatch
     assert safety.resolve_safe(str(allowed), write=True) == allowed
     with pytest.raises(safety.ToolError, match="outside allowed folders"):
         safety.resolve_safe(str(outsider), write=True)
+
+
+def test_backup_failure_leaves_target_untouched(tmp_path, monkeypatch):
+    target = tmp_path / "keep.txt"
+    target.write_text("important")
+    monkeypatch.setattr(safety, "backup_file", lambda path: None)
+    with pytest.raises(safety.ToolError, match="backup failed"):
+        safety.delete_target(target)
+    assert target.read_text() == "important"

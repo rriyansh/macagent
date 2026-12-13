@@ -169,7 +169,8 @@ async def resolve_confirmation(pid: str, approve: bool) -> str:
 
 
 def delete_target(p: Path) -> str:
-    backup_file(p)
+    if backup_file(p) is None:
+        raise ToolError("backup failed; nothing was deleted")
     if p.is_dir() and not p.is_symlink():
         shutil.rmtree(p)
     else:
