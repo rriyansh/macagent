@@ -3,6 +3,7 @@ const by = id => document.getElementById(id);
 let token = "", stream = null, provider = "", apps = [], paired = false;
 let conversations = [], active = null;
 let appCatalog = null, catalogGeneration = 0;
+let activeBundle = "", appTimer = null, appPollVersion = 0;
 const status = text => { by(paired ? "status" : "pair-status").textContent = text; };
 const log = by("messages");
 const controls = document.querySelectorAll("[data-panel]");
@@ -170,6 +171,7 @@ function disconnect() {
   by("refresh-apps").disabled = false;
   by("app-catalog-status").textContent = "";
   by("app-catalog").replaceChildren();
+  stopAppStatus();
   by("app-search").value = "";
   by("bundle").replaceChildren();
   by("model").replaceChildren();
@@ -223,6 +225,40 @@ by("apps").addEventListener("submit", event => {
   event.preventDefault();
   openApp(by("bundle").value, event.submitter);
 });
+function stopAppStatus() {
+  clearTimeout(appTimer);
+  ++appPollVersion;
+  activeBundle = "";
+  by("active-app").hidden = true;
+}
+
+document.addEventListener("macagent:app-opened", event => {
+  const bundle = event.detail?.bundle;
+  if (!paired || typeof bundle !== "string") return;
+  stopAppStatus();
+  activeBundle = bundle;
+  const version = appPollVersion;
+  by("active-app").hidden = false;
+  by("active-bundle").textContent = bundle;
+  by("active-state").textContent = "Checking…";
+  const poll = async () => {
+    if (version !== appPollVersion || !paired || !activeBundle) return;
+    if (document.visibilityState === "visible" && !by("apps-panel").hidden) {
+      try {
+        const result = await (await api("app-status?bundle=" + encodeURIComponent(bundle))).json();
+        if (version !== appPollVersion) return;
+        const next = result.running === true ? "Running" : result.running === false ? "Not running" : "Status unavailable";
+        if (by("active-state").textContent !== next) by("active-state").textContent = next;
+      } catch {
+        if (version !== appPollVersion) return;
+        by("active-state").textContent = "Status unavailable";
+      }
+    }
+    if (version === appPollVersion) appTimer = setTimeout(poll, 5000);
+  };
+  void poll();
+});
+
 function jumpToLatest() {
   log.scrollTop = log.scrollHeight;
   by("scroll-latest").hidden = true;

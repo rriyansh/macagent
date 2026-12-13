@@ -20,6 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from .config import ROOT, settings
 from .phone_app_catalog import local_app_catalog
 from .phone_files import PREVIEW_TYPES, components, list_folder, open_directory
+from .phone_status import running as native_app_running
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 MAX_FILE = 128 * 1024
@@ -138,6 +139,15 @@ def phone_app_catalog():
 @app.post("/api/phone/app-catalog/refresh", dependencies=[Depends(_pair)])
 def phone_app_catalog_refresh():
     return _catalog(refresh=True)
+
+
+@app.get("/api/phone/app-status", dependencies=[Depends(_pair)])
+async def phone_app_status(bundle: str = Query(min_length=3, max_length=140)):
+    if bundle not in _apps():
+        raise HTTPException(403, "App not on the Mac's allowlist.")
+    if sys.platform != "darwin":
+        return {"bundle": bundle, "running": None}
+    return {"bundle": bundle, "running": await native_app_running(bundle)}
 
 
 @app.post("/api/phone/open", dependencies=[Depends(_pair)])
