@@ -3,48 +3,73 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>MacAgent</title>
+  <title>Make Agent | MacAgent</title>
   <link rel="stylesheet" href="/phone-static/phone.css">
   <script src="/phone-static/phone.js" defer></script>
 </head>
-<body><main>
-<header class="header"><h1>MacAgent</h1><button type="button" id="disconnect" class="quiet" hidden>Disconnect</button></header>
-<p id="status" role="status">Connect to your Mac.</p>
-<form id="pair">
-  <label>Pairing token <input id="token" type="password" required pattern="[A-Fa-f0-9]{64}" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
-  <button>Connect</button>
-</form>
-<div id="controls" hidden>
-  <nav aria-label="MacAgent views">
-    <button type="button" data-panel="chat-panel" aria-pressed="true">Chat</button>
-    <button type="button" data-panel="apps-panel" aria-pressed="false">Apps</button>
-    <button type="button" data-panel="files-panel" aria-pressed="false">Files</button>
-  </nav>
-  <section id="chat-panel" aria-label="Chat">
-    <label id="model-field" hidden>Local model <select id="model" aria-describedby="model-status"></select></label>
-    <p id="model-status" class="hint" hidden></p>
-    <div id="messages" role="log" aria-label="Chat history"></div>
-    <form id="chat">
-      <label class="sr-only" for="message">Message</label>
-      <textarea id="message" rows="2" maxlength="4000" placeholder="Ask MacAgent…" required></textarea>
-      <div class="composer-actions"><span class="hint">Chat does not control your Mac or read files.</span><button id="send">Send</button><button type="button" id="stop" class="quiet" hidden>Stop</button></div>
+<body data-paired="false" data-theme="auto" data-font="normal">
+<div class="ambient" aria-hidden="true"></div>
+<main>
+  <section id="pair-view" class="pair-card" aria-labelledby="pair-heading">
+    <h1 id="pair-heading">MAKE AGENT</h1>
+    <p>Connect to your Mac</p>
+    <form id="pair">
+      <label for="token">Pairing token</label>
+      <input id="token" type="password" required pattern="[a-f0-9]{64}" autocomplete="off" autocapitalize="none" spellcheck="false">
+      <button type="submit">Connect</button>
     </form>
+    <p id="pair-status" role="status"></p>
   </section>
-  <section id="apps-panel" aria-label="Apps" hidden>
-    <label>Find an app <input id="app-search" type="search" autocomplete="off" placeholder="Search permitted apps"></label>
-    <form id="apps"><label>App <select id="bundle" required></select></label><button>Open on Mac</button></form>
-    <p class="hint">Only apps permitted on your Mac can be opened.</p>
-  </section>
-  <section id="files-panel" aria-label="Files" hidden>
-    <div class="file-toolbar"><span id="directory"></span><button type="button" id="up" class="quiet" hidden>Up</button><button type="button" id="refresh" class="quiet">Refresh</button></div>
-    <ul id="file-list"></ul>
-    <details id="manual-file"><summary>Open by name</summary><form id="read"><label>File name <input id="filename" placeholder="notes.md" maxlength="119" required></label><button>Preview</button></form></details>
-    <form id="write" hidden>
-      <label id="editing" for="filetext"></label>
-      <textarea id="filetext" rows="9" maxlength="131072"></textarea>
-      <label class="check" id="approval"><input id="agree" type="checkbox" required> Replace the original with this exact text</label>
-      <button id="save">Save to Mac</button>
-    </form>
-  </section>
-</div>
-</main></body></html>
+  <div id="controls" hidden>
+    <header class="header">
+      <div><h1>MAKE AGENT</h1><p class="connection-status" id="connection" role="status">Connected</p></div>
+      <div class="top-actions">
+        <button type="button" id="open-history" class="quiet" aria-haspopup="dialog">History</button>
+        <button type="button" id="open-settings" class="quiet" aria-haspopup="dialog">Settings</button>
+      </div>
+    </header>
+    <nav aria-label="MacAgent views">
+      <button type="button" data-panel="chat-panel" aria-pressed="true" aria-controls="chat-panel">Chat</button>
+      <button type="button" data-panel="apps-panel" aria-pressed="false" aria-controls="apps-panel">Apps</button>
+    </nav>
+    <p id="status" class="hint" role="status"></p>
+    <section id="chat-panel" aria-label="Chat">
+      <div id="messages" role="log" aria-label="Chat history" tabindex="0"></div>
+      <button type="button" id="scroll-latest" class="quiet scroll-latest" hidden>Jump to latest</button>
+      <form id="chat" class="chat-dock">
+        <label class="sr-only" for="message">Message</label>
+        <div class="composer-actions">
+          <textarea id="message" rows="1" maxlength="4000" placeholder="Ask Make Agent…" required></textarea>
+          <button id="send" type="submit">Send</button>
+          <button type="button" id="stop" class="quiet" hidden>Stop</button>
+        </div>
+      </form>
+    </section>
+    <section id="apps-panel" aria-label="Apps" hidden>
+      <label>Find an app <input id="app-search" type="search" autocomplete="off" placeholder="Search permitted apps"></label>
+      <form id="apps"><label>App <select id="bundle" required></select></label><button>Open on Mac</button></form>
+      <p class="hint">Only apps permitted on your Mac can be opened.</p>
+    </section>
+  </div>
+</main>
+<dialog id="settings" class="settings-sheet" aria-labelledby="settings-title">
+  <form method="dialog" class="dialog-header"><h2 id="settings-title">Settings</h2><button class="quiet">Close</button></form>
+  <label id="model-field" hidden>Local model <select id="model" aria-describedby="model-status"></select></label>
+  <p id="model-status" class="hint" hidden></p>
+  <label>Theme <select id="theme"><option value="auto">System</option><option value="dark">Dark</option><option value="light">Light</option></select></label>
+  <label>Text size <select id="font-size"><option value="normal">Default</option><option value="large">Large</option></select></label>
+  <p class="hint" id="provider-label"></p>
+  <details id="disconnect-confirm">
+    <summary>Disconnect</summary>
+    <p>Disconnecting clears this session’s conversations.</p>
+    <button type="button" id="disconnect" class="quiet">Disconnect and clear history</button>
+  </details>
+</dialog>
+<dialog id="history-drawer" class="history-sheet" aria-labelledby="history-title">
+  <form method="dialog" class="dialog-header"><h2 id="history-title">History</h2><button class="quiet">Close</button></form>
+  <p class="hint">Conversations stay in this tab until you disconnect or reload.</p>
+  <button type="button" id="new-chat">New chat</button>
+  <ul id="conversations"></ul>
+</dialog>
+</body>
+</html>

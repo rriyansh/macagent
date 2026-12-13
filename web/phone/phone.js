@@ -1,8 +1,9 @@
 "use strict";
 const by = id => document.getElementById(id);
-let token = "", current = null, history = [], stream = null;
-let provider = "", apps = [], directory = "", fileRequest = 0, folderRequest = 0;
-const status = text => { by("status").textContent = text; };
+let token = "", stream = null, provider = "", apps = [], paired = false;
+let conversations = [], active = null;
+const status = text => { by(paired ? "status" : "pair-status").textContent = text; };
+const log = by("messages");
 const controls = document.querySelectorAll("[data-panel]");
 for (const button of controls) button.addEventListener("click", () => {
   for (const item of controls) {
@@ -10,7 +11,6 @@ for (const button of controls) button.addEventListener("click", () => {
     item.setAttribute("aria-pressed", String(selected));
     by(item.dataset.panel).hidden = !selected;
   }
-  if (button.dataset.panel === "files-panel") showFolder(directory);
 });
 
 function showApps() {
@@ -43,54 +43,22 @@ async function showModels(initial) {
   }
 }
 
-async function showFolder(folder) {
-  const request = ++folderRequest;
-  const owner = token;
-  const list = by("file-list");
-  list.replaceChildren();
-  try {
-    const result = await (await api("files?directory=" + encodeURIComponent(folder))).json();
-    if (owner !== token || request !== folderRequest) return;
-    directory = result.directory || "";
-    by("directory").textContent = directory ? "Files / " + directory : "Files";
-    by("up").hidden = !directory;
-    for (const entry of result.entries) {
-      const row = document.createElement("li");
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "quiet";
-      button.textContent = entry.name + (entry.kind === "directory" ? " /" : "");
-      const relative = [directory, entry.name].filter(Boolean).join("/");
-      button.addEventListener("click", () => {
-        if (entry.kind === "directory") { clearFile(); showFolder(relative); }
-        else previewFile(relative);
-      });
-      row.append(button);
-      list.append(row);
-    }
-    if (!list.childElementCount) {
-      const empty = document.createElement("li");
-      empty.textContent = "No permitted files in this folder.";
-      list.append(empty);
-    }
-  } catch {
-    if (owner !== token || request !== folderRequest) return;
-    by("directory").textContent = "Folder list unavailable";
-    by("manual-file").open = true;
-  }
-}
-
 by("app-search").addEventListener("input", showApps);
-by("up").addEventListener("click", () => { clearFile(); showFolder(directory.split("/").slice(0, -1).join("/")); });
-by("refresh").addEventListener("click", () => { clearFile(); showFolder(directory); });
 
 async function api(path, body, signal) {
-  const response = await fetch("/api/phone/" + path, {
-    method: body === undefined ? "GET" : "POST",
-    headers: {Authorization:"Bearer " + token, ...(body !== undefined ? {"Content-Type":"application/json"} : {})},
-    ...(body !== undefined ? {body:JSON.stringify(body)} : {}), signal,
-    cache:"no-store",
-  });
+  let response;
+  try {
+    response = await fetch("/api/phone/" + path, {
+      method: body === undefined ? "GET" : "POST",
+      headers: { Authorization: "Bearer " + token, ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}), signal,
+      cache:"no-store",
+    });
+  } catch (error) {
+    if (paired && error.name !== "AbortError") setConnection(false);
+    throw error;
+  }
+  if (paired) setConnection(response.status !== 401);
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));
     throw new Error(typeof error.detail === "string" ? error.detail : "Request failed.");
@@ -98,37 +66,50 @@ async function api(path, body, signal) {
   return response;
 }
 
-function clearFile() {
-  ++fileRequest;
-  current = null;
-  by("write").hidden = true;
-  by("filetext").value = "";
-  by("agree").checked = false;
+function setConnection(connected) {
+  const node = by("connection");
+  node.dataset.state = connected ? "connected" : "disconnected";
+  node.textContent = connected ? "Connected" : "Connection lost";
 }
 
 function disconnect() {
   stream?.abort();
-  history = [];
+  stream = null;
+  by("send").disabled = false;
+  by("stop").hidden = true;
+  conversations = [];
+  active = null;
   token = "";
   provider = "";
   apps = [];
-  directory = "";
-  ++folderRequest;
-  clearFile();
+  paired = false;
+  document.body.dataset.paired = "false";
+  by("settings").close();
+  by("history-drawer").close();
+  by("disconnect-confirm").open = false;
   by("app-search").value = "";
-  by("file-list").replaceChildren();
   by("bundle").replaceChildren();
   by("model").replaceChildren();
-  by("disconnect").hidden = true;
-  by("messages").replaceChildren();
+  log.replaceChildren();
   by("message").value = "";
-  by("filename").value = "";
   by("controls").hidden = true;
-  by("pair").hidden = false;
+  by("pair-view").hidden = false;
   status("Disconnected from Mac.");
+  by("token").focus();
 }
 
 by("disconnect").addEventListener("click", disconnect);
+by("open-settings").addEventListener("click", () => by("settings").showModal());
+by("open-history").addEventListener("click", () => {
+  renderConversations();
+  by("history-drawer").showModal();
+});
+by("theme").addEventListener("change", event => {
+  document.body.dataset.theme = event.target.value;
+});
+by("font-size").addEventListener("change", event => {
+  document.body.dataset.font = event.target.value;
+});
 by("pair").addEventListener("submit", async event => {
   event.preventDefault();
   if (!window.isSecureContext) {status("Open the private HTTPS URL shared by your Mac."); return;}
@@ -142,11 +123,16 @@ by("pair").addEventListener("submit", async event => {
     provider = response.provider;
     showApps();
     by("token").value = "";
-    by("pair").hidden = true;
+    paired = true;
+    setConnection(true);
+    document.body.dataset.paired = "true";
+    by("pair-view").hidden = true;
     by("controls").hidden = false;
-    by("disconnect").hidden = false;
+    by("provider-label").textContent = provider === "nvidia" ? "NVIDIA cloud provider" : "Local Ollama provider";
+    document.querySelector('[data-panel="chat-panel"]').click();
     showModels(response.model);
-    status(`Connected · ${response.provider === "nvidia" ? "NVIDIA cloud chat" : "Local Ollama chat"}`);
+    newConversation();
+    status("");
   } catch(error) { token = ""; status(error.message); }
   finally { button.disabled = false; }
 });
@@ -158,49 +144,82 @@ by("apps").addEventListener("submit", async event => {
   catch(error) { status(error.message); }
   finally { button.disabled = false; }
 });
-async function previewFile(relative) {
-  clearFile();
-  const request = fileRequest;
-  const owner = token;
-  try {
-    const file = await (await api("file?name=" + encodeURIComponent(relative))).json();
-    if (owner !== token || request !== fileRequest) return;
-    const editable = !relative.includes("/") && typeof file.revision === "string";
-    current = editable ? file : null;
-    by("editing").textContent = file.name;
-    by("filetext").value = file.content;
-    by("filetext").readOnly = !editable;
-    by("approval").hidden = by("save").hidden = !editable;
-    by("write").hidden = false;
-    status(editable ? "Review before saving." : "Read-only preview.");
-  } catch(error) {
-    if (owner === token && request === fileRequest) status(error.message);
-  }
+function jumpToLatest() {
+  log.scrollTop = log.scrollHeight;
+  by("scroll-latest").hidden = true;
 }
-by("read").addEventListener("submit", async event => {
-  event.preventDefault();
-  const button = event.submitter;
-  button.disabled = true;
-  try { await previewFile(by("filename").value.trim()); }
-  finally { button.disabled = false; }
-});
-by("filename").addEventListener("input", clearFile);
-by("filetext").addEventListener("input", () => { by("agree").checked = false; });
-by("write").addEventListener("submit", async event => {
-  event.preventDefault();
-  if (!current || !by("agree").checked) return;
-  const button = event.submitter;
-  const preview = current;
-  const text = by("filetext").value;
-  button.disabled = true;
-  try {
-    const saved = await (await api("file", {name:preview.name, content:text, revision:preview.revision, approved:true})).json();
-    if (current !== preview) return;
-    current = {...preview, revision:saved.revision};
-    status("Saved to Mac.");
-  } catch(error) { status(error.message); }
-  finally { by("agree").checked = false; button.disabled = false; }
-});
+function nearLatest() { return log.scrollHeight - log.scrollTop - log.clientHeight < 48; }
+function syncJump() { by("scroll-latest").hidden = nearLatest(); }
+log.addEventListener("scroll", syncJump);
+by("scroll-latest").addEventListener("click", jumpToLatest);
+
+function renderConversation() {
+  log.replaceChildren();
+  if (!active?.messages.length) {
+    const empty = document.createElement("p");
+    empty.className = "empty-chat";
+    empty.textContent = "What can I help you with?";
+    log.append(empty);
+  }
+  for (const message of active?.messages ?? []) {
+    const {body} = addMessage(message.role, message.content);
+    if (message.role === "assistant") renderAnswer(body, message.content);
+  }
+  jumpToLatest();
+}
+
+function newConversation() {
+  if (stream) return;
+  active = {messages: [], date: new Date()};
+  document.querySelector('[data-panel="chat-panel"]').click();
+  renderConversation();
+  if (by("history-drawer").open) by("history-drawer").close();
+  by("message").focus();
+}
+
+function renderConversations() {
+  const list = by("conversations");
+  list.replaceChildren();
+  if (!conversations.length) {
+    const empty = document.createElement("li");
+    empty.textContent = "No conversations in this session.";
+    list.append(empty);
+  }
+  for (const conversation of conversations) {
+    const row = document.createElement("li");
+    const title = (conversation.messages.find(message => message.role === "user")?.content || "New chat").slice(0, 72);
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "quiet";
+    open.textContent = title;
+    open.title = conversation.date.toLocaleString();
+    open.disabled = Boolean(stream);
+    open.addEventListener("click", () => {
+      if (stream) return;
+      active = conversation;
+      document.querySelector('[data-panel="chat-panel"]').click();
+      renderConversation();
+      by("history-drawer").close();
+      by("message").focus();
+    });
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "quiet";
+    remove.textContent = "Delete";
+    remove.setAttribute("aria-label", "Delete chat: " + title);
+    remove.disabled = Boolean(stream);
+    remove.addEventListener("click", () => {
+      if (stream) return;
+      conversations = conversations.filter(item => item !== conversation);
+      if (active === conversation) { active = {messages: [], date: new Date()}; renderConversation(); }
+      renderConversations();
+    });
+    row.append(open, remove);
+    list.append(row);
+  }
+  by("new-chat").disabled = Boolean(stream);
+}
+by("new-chat").addEventListener("click", newConversation);
 
 function addMessage(role, text = "") {
   const bubble = document.createElement("article");
@@ -256,8 +275,13 @@ by("stop").addEventListener("click", () => stream?.abort());
 by("chat").addEventListener("submit", async event => {
   event.preventDefault();
   const message = by("message").value.trim();
-  if (!message || stream) return;
-  const ownerToken = token;
+  if (!message || stream || !paired || !active) return;
+  const ownerConversation = active;
+  const history = ownerConversation.messages.slice(-6).map(turn => ({role:turn.role, content:turn.content.slice(0,2000)}));
+  log.querySelector(".empty-chat")?.remove();
+  ownerConversation.messages.push({role:"user", content:message});
+  if (ownerConversation.messages.length > 40) ownerConversation.messages.splice(0, ownerConversation.messages.length - 40);
+  conversations = [ownerConversation, ...conversations.filter(item => item !== ownerConversation)].slice(0,50);
   const abort = new AbortController();
   stream = abort;
   by("send").disabled = true;
@@ -266,7 +290,7 @@ by("chat").addEventListener("submit", async event => {
   addMessage("user", message);
   const {bubble, body:answer} = addMessage("assistant");
   const thinking = addThinking(bubble, answer);
-  by("messages").scrollTop = by("messages").scrollHeight;
+  jumpToLatest();
   let text = "";
   try {
     const model = provider === "ollama" && by("model").value;
@@ -286,24 +310,29 @@ by("chat").addEventListener("submit", async event => {
         if (event.type === "error") throw new Error(event.text);
         if (event.type === "done") done = true;
         if (event.type === "text") {
+          const follow = nearLatest();
           text += event.text;
           thinking.remove();
           answer.textContent = text;
-          by("messages").scrollTop = by("messages").scrollHeight;
+          bubble.classList.add("streaming");
+          if (follow) jumpToLatest();
+          else syncJump();
         }
       }
     }
     if (!done) throw new Error("Chat ended before completion.");
     renderAnswer(answer, text);
-    if (ownerToken === token && text) history = [
-      ...history, {role:"user", content:message.slice(0,2000)}, {role:"assistant", content:text.slice(0,2000)}
-    ].slice(-6);
+    if (stream === abort && text) ownerConversation.messages.push({role:"assistant", content:text});
   } catch(error) {
-    if (ownerToken === token) status(error.name === "AbortError" ? "Response stopped." : error.message);
+    if (stream === abort) status(error.name === "AbortError" ? "Response stopped." : error.message);
   } finally {
     thinking.remove();
-    stream = null;
-    by("send").disabled = false;
-    by("stop").hidden = true;
+    bubble.classList.remove("streaming");
+    if (stream === abort) {
+      stream = null;
+      if (by("history-drawer").open) renderConversations();
+      by("send").disabled = false;
+      by("stop").hidden = true;
+    }
   }
 });
