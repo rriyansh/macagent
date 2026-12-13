@@ -124,3 +124,18 @@ def test_readiness_preserves_basic_checks_and_reports_slow(monkeypatch):
     assert result["status"] == "degraded"
     assert result["checks"]["ollama"] is True
     assert result["checks"]["warm_latency_ms"] == 2489.1 and result["checks"]["warm_target_ms"] == 2000
+
+
+def test_readiness_tag_list_excludes_cloud_and_remote_aliases(monkeypatch):
+    from app import ollama_readiness
+
+    async def response(*args, **kwargs):
+        return {"models": [
+            {"name":"qwen3:4b"},
+            {"name":"example:cloud"},
+            {"name":"example:70b-cloud"},
+            {"name":"private-alias:latest","remote_host":"https://example.invalid"},
+        ]}
+    monkeypatch.setattr(ollama_readiness, "_json", response)
+    import asyncio
+    assert asyncio.run(ollama_readiness._tags(None)) == {"qwen3:4b"}

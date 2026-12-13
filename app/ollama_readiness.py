@@ -57,8 +57,10 @@ async def _tags(client: httpx.AsyncClient) -> set[str]:
     if not isinstance(models, list):
         raise ValueError("Ollama did not return a model list")
     return {
-        name for item in models if isinstance(item, dict)
+        name for item in models
+        if isinstance(item, dict) and not item.get("remote_host") and not item.get("remote_model")
         if isinstance(name := (item.get("name") or item.get("model")), str)
+        and not name.casefold().endswith(("-cloud", ":cloud"))
     }
 
 
