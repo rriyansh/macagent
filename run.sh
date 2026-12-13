@@ -10,17 +10,16 @@ PORT="$(cfg PORT)"; PORT="${PORT:-8765}"
 MODEL="$(cfg OLLAMA_MODEL)"; MODEL="${MODEL:-qwen3:4b}"
 OLLAMA_URL="$(cfg OLLAMA_URL)"; OLLAMA_URL="${OLLAMA_URL:-http://localhost:11434}"
 
-# --- Port conflict detection: kill existing process on PORT or exit with clear message ---
+# Phone mode never exposes the full desktop agent or starts desktop tools.
+if [ "${1:-}" = "phone" ]; then
+  PHONE_PORT="$(cfg PHONE_PORT)"; PHONE_PORT="${PHONE_PORT:-8766}"
+  echo "MacAgent phone companion: http://127.0.0.1:$PHONE_PORT (loopback only)"
+  exec .venv/bin/python -m uvicorn app.phone:app --host 127.0.0.1 --port "$PHONE_PORT"
+fi
+
 if lsof -ti:"$PORT" >/dev/null 2>&1; then
-  echo "Port $PORT is already in use. Killing existing process..."
-  lsof -ti:"$PORT" | xargs -r kill -9 2>/dev/null
-  sleep 1
-  if lsof -ti:"$PORT" >/dev/null 2>&1; then
-    echo "ERROR: Could not free port $PORT. Another process may be using it." >&2
-    echo "       Run: lsof -ti:$PORT | xargs kill -9" >&2
-    exit 1
-  fi
-  echo "Port $PORT freed."
+  echo "Port $PORT is already in use. Stop the known server or choose another PORT in .env." >&2
+  exit 1
 fi
 
 # --- Hardware-aware model recommendation ---
@@ -87,26 +86,10 @@ for WM in "$MODEL" "$FAST_MODEL" "$REASONING_MODEL" "$FALLBACK_MODEL"; do
 done
 wait
 
-# --- Tailscale: remote access via tailscale serve; loopback stays 127.0.0.1 ---
+# Keep legacy desktop endpoints off the network. Share only the phone port.
 BIND_HOST="127.0.0.1"
-TS_URL=""
-if command -v tailscale >/dev/null 2>&1 && tailscale status >/dev/null 2>&1; then
-  if tailscale serve --bg "$PORT" >/dev/null 2>&1; then
-    BIND_HOST="127.0.0.1"
-    TS_URL="https://$(tailscale status --json | python -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))' 2>/dev/null)"
-    trap 'tailscale serve reset >/dev/null 2>&1 || true' EXIT
-  else
-    TS_IP="$(tailscale ip -4 | head -1)"
-    BIND_HOST="${TS_IP:-127.0.0.1}"
-    TS_URL="http://${BIND_HOST}:$PORT"
-    echo "tailscale serve unavailable; using plain HTTP over the tailnet at $TS_URL." >&2
-  fi
-else
-  echo "Tailscale is not running: local access only (127.0.0.1)." >&2
-fi
-
 HEALTH_URL="http://127.0.0.1:$PORT/api/health"
-echo "Mac Agent | model=$MODEL | local=http://127.0.0.1:$PORT | remote=${TS_URL:-none}"
+echo "Mac Agent | model=$MODEL | local=http://127.0.0.1:$PORT"
 
 case "${1:-}" in
   login)
@@ -119,7 +102,7 @@ case "${1:-}" in
     # starting uvicorn, causing httpx.ConnectError: Connection refused.
     caffeinate -ims python -m uvicorn app.main:app --host 127.0.0.1 --port "$PORT" --log-level warning >logs/server.log 2>&1 &
     SERVER_PID=$!
-    trap 'kill "$SERVER_PID" 2>/dev/null || true; wait "$SERVER_PID" 2>/dev/null || true; tailscale serve reset >/dev/null 2>&1 || true' EXIT
+    trap 'kill "$SERVER_PID" 2>/dev/null || true; wait "$SERVER_PID" 2>/dev/null || true' EXIT
     # Health-check polling so tests never hit a cold port.
     for _ in $(seq 1 60); do
       curl -sf "$HEALTH_URL" >/dev/null 2>&1 && break
