@@ -47,3 +47,28 @@ def test_cancelled_command_does_not_start_after_waiting_for_a_permit():
         assert events == ["current"]
 
     asyncio.run(run())
+
+
+def test_command_reports_agent_error_and_pending_approval(monkeypatch):
+    async def run():
+        queue = main.PriorityRequestQueue(asyncio.Semaphore(1))
+        monkeypatch.setattr(main, "request_queue", queue)
+        payload = main.CommandIn(command="Check fixture", session_id="status-regression")
+
+        async def failure(session, prompt):
+            yield {"type": "error", "text": "model unavailable"}
+
+        monkeypatch.setattr(main.agent, "run", failure)
+        bad = await main.command(payload)
+        assert bad["ok"] is False and bad["status"] == "error" and bad["error"] == "model unavailable"
+
+        async def pending(session, prompt):
+            yield {"type": "confirm", "id": "not-returned"}
+            yield {"type": "final", "text": "Waiting for your approval."}
+
+        monkeypatch.setattr(main.agent, "run", pending)
+        review = await main.command(payload)
+        assert review["ok"] is False and review["status"] == "awaiting_approval"
+        assert "not-returned" not in str(review)
+
+    asyncio.run(run())

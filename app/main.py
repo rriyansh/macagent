@@ -308,12 +308,25 @@ async def command(body: CommandIn) -> dict[str, object]:
     priority = 0 if classify_intent(body.command) == "fast" else 1
 
     async def run_cmd() -> dict[str, object]:
-        final_text = ""
+        final_text = error_text = ""
+        awaiting_approval = False
         # The queue already owns exactly one permit from run_lock.
         async for event in agent.run(session, body.command):
-            if event.get("type") == "final":
+            kind = event.get("type")
+            if kind == "final":
                 final_text = event.get("text", "")
-        return {"ok": True, "output": final_text or "Command executed with no text output."}
+            elif kind == "error":
+                error_text = event.get("text") or "Command failed."
+            elif kind in {"awaiting_approval", "confirm"}:
+                awaiting_approval = True
+        if error_text:
+            return {"ok": False, "status": "error", "error": error_text, "output": ""}
+        if awaiting_approval:
+            return {"ok": False, "status": "awaiting_approval",
+                    "output": "Action needs approval. Resubmit it from desktop chat to review and approve it."}
+        if not final_text:
+            return {"ok": False, "status": "error", "error": "No completed answer was returned.", "output": ""}
+        return {"ok": True, "status": "completed", "output": final_text}
 
     try:
         result = await request_queue.submit(priority, run_cmd)
