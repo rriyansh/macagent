@@ -62,6 +62,7 @@
 
   function renderSidebar() {
     const list = $('#sidebarList');
+    if (!list) return;
     list.replaceChildren();
     S.history.forEach((t, i) => {
       const b = el('button', 'sidebar-item', t.slice(0, 40));
@@ -224,8 +225,9 @@
 
   // File upload
   const fileInput = $('#fileInput');
-  $('#fileBtn').onclick = () => fileInput.click();
-  fileInput.addEventListener('change', async (e) => {
+  const fileBtn = $('#fileBtn');
+  if (fileBtn && fileInput) fileBtn.onclick = () => fileInput.click();
+  fileInput?.addEventListener('change', async () => {
     const files = Array.from(fileInput.files || []);
     if (!files.length) return;
     S.uploads.push(...files);
@@ -247,7 +249,7 @@
 
   // Voice input
   function initVoice() {
-    const mic = $('#micBtn');
+    const mic = $('#mic');
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) { mic.style.display = 'none'; return; }
     S.recognition = new SpeechRecognition();
@@ -276,10 +278,10 @@
     try { await api('/api/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session_id: S.sid }) }); } catch (_) { /* ignore */ }
     S.sid = uid(); localStorage.setItem('sid', S.sid); log.replaceChildren(); bubble('note', 'New conversation');
   };
-  $('#sidebarBtn').onclick = () => $('#sidebar').classList.toggle('hidden');
-  $('#newchatSidebar').onclick = $('#newchat').onclick;
+  $('#sidebarBtn')?.addEventListener('click', () => $('#sidebar')?.classList.toggle('hidden'));
+  $('#newchatSidebar')?.addEventListener('click', $('#newchat').onclick);
 
-  bubble('note', 'Tip: tap the mic button or iOS keyboard to dictate. Attach files with the paperclip icon.');
+  bubble('note', 'Tip: press Enter to send or Shift+Enter for a new line.');
   connect();
   initVoice();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
