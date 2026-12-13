@@ -4,16 +4,25 @@ from __future__ import annotations
 import json
 import os
 import stat
+import re
+import secrets
 import sys
 import tempfile
 import time
 from pathlib import Path
+from dataclasses import dataclass
 
 from . import allowed_bundle, get_backend
 from .backend import NativeError, Window
 
 NAME = "native-window-lease.json"
 LEASE_SECONDS = 45
+
+
+@dataclass(frozen=True)
+class Lease:
+    window: Window
+    generation: str
 
 
 def _folder() -> Path:
@@ -31,14 +40,14 @@ def create(window: Window) -> None:
         temp = Path(file.name)
         try:
             json.dump({"bundle": window.bundle, "pid": window.pid, "window": window.window_id,
-                       "expires": time.time() + LEASE_SECONDS}, file)
+                       "expires": time.time() + LEASE_SECONDS, "generation": secrets.token_hex(16)}, file)
             file.flush()
             os.replace(temp, folder / NAME)
         finally:
             temp.unlink(missing_ok=True)
 
 
-def read(app: str) -> Window:
+def read_lease(app: str) -> Lease:
     try:
         fd = os.open(_folder() / NAME, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         with os.fdopen(fd, "rb") as file:
@@ -47,13 +56,19 @@ def read(app: str) -> Window:
                 raise NativeError("native_window_not_approved")
             raw = json.loads(file.read(2048))
         if (not isinstance(raw, dict) or raw.get("bundle") != app
+            or not isinstance(raw.get("generation"), str)
+            or not re.fullmatch(r"[a-f0-9]{32}", raw["generation"])
             or type(raw.get("expires")) not in {int, float}
             or not 0 < raw["expires"] - time.time() <= LEASE_SECONDS
             or any(type(raw.get(key)) is not int or raw[key] <= 0 for key in ("pid", "window"))):
             raise NativeError("native_window_not_approved")
-        return Window(app, raw["pid"], raw["window"])
+        return Lease(Window(app, raw["pid"], raw["window"]), raw["generation"])
     except (OSError, ValueError, TypeError) as exc:
         raise NativeError("native_window_not_approved") from exc
+
+
+def read(app: str) -> Window:
+    return read_lease(app).window
 
 
 def revoke() -> None:

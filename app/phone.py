@@ -818,7 +818,7 @@ async def native_window_stream(request: Request, app: str = Query(min_length=1, 
         if bundle not in _apps():
             raise native.NativeError("native_app_not_allowed")
         backend = native.get_backend()
-        native_share.read(bundle)
+        lease = native_share.read_lease(bundle)
     except native.NativeError as exc:
         raise _native_error(exc) from None
     if NATIVE_STREAM_SLOT.locked():
@@ -836,15 +836,21 @@ async def native_window_stream(request: Request, app: str = Query(min_length=1, 
             return False
         return not await request.is_disconnected()
 
+    def approved():
+        if native_share.read_lease(bundle) != lease:
+            raise native.NativeError("native_window_not_approved")
+        return lease.window
+
     async def events():
         try:
-            async for frame in native_stream.frames(backend, lambda: native_share.read(bundle), connected):
+            async for frame in native_stream.frames(backend, approved, connected):
                 yield frame
         except native.NativeError as exc:
             # No credentials, app titles, element values, or raw captures in these events.
             if exc.code in {"native_paused", "native_window_changed", "native_tree_incomplete"}:
                 try:
-                    await asyncio.to_thread(native_share.revoke)
+                    if native_share.read_lease(bundle) == lease:
+                        await asyncio.to_thread(native_share.revoke)
                 except (OSError, native.NativeError):
                     pass
             yield native_stream.event("paused", {"reason": exc.code})

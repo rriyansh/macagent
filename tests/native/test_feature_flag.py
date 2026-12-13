@@ -64,3 +64,25 @@ def test_local_window_lease_rejected_when_symlinked(monkeypatch, tmp_path):
     lease.symlink_to(other)
     with pytest.raises(native.NativeError, match="native_window_not_approved"):
         share.read("com.apple.finder")
+
+
+def test_renewal_during_capture_drops_frame_from_previous_approval(monkeypatch, tmp_path):
+    client, _ = client_for(monkeypatch, tmp_path)
+    monkeypatch.setenv("NATIVE_ENABLED", "true")
+    monkeypatch.setenv("NATIVE_APPS_ALLOW", "com.apple.finder")
+    monkeypatch.setenv("PHONE_APPS", "com.apple.finder")
+    monkeypatch.setattr(phone, "_native_tailscale", lambda request: True)
+    backend = MockBackend()
+    original = backend.capture_window
+
+    def renew(window):
+        share.create(window)
+        return original(window)
+
+    monkeypatch.setattr(backend, "capture_window", renew)
+    monkeypatch.setattr(native, "get_backend", lambda: backend)
+    share.create(backend.windows("com.apple.finder")[0])
+    result = client.get("/api/native/stream?app=Finder", headers=AUTH)
+    assert result.status_code == 200
+    assert "event: paused" in result.text
+    assert "event: frame" not in result.text
