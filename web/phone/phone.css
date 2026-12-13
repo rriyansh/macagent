@@ -349,3 +349,7 @@ body[data-theme="light"] #chat textarea { background: #fff9ff; }
 #health-values { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .65rem 1rem; }
 #health-values dt { color: var(--muted); }
 #health-values dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+
+#open-notifications { display: inline-grid; place-items: center; flex: 0 0 auto; min-width: 2.75rem; padding-inline: .5rem; }
+#notification-drawer li { display: grid; gap: .15rem; padding: .65rem 0; border-block-end: 1px solid currentColor; overflow-wrap: anywhere; }
+#notification-drawer time { font-size: .85rem; opacity: .75; }

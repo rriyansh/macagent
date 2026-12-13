@@ -648,6 +648,9 @@ function disconnect() {
   clipboardTrigger.hidden = true;
 
   stopHealth();
+
+  stopNotices();
+  noticeDrawer.close();
   stream?.abort();
   stream = null;
   by("send").disabled = false;
@@ -695,6 +698,128 @@ function disconnect() {
   status("Disconnected from Mac.");
   by("token").focus();
 }
+
+const noticeDrawer = by("notification-drawer");
+const noticeStatus = by("notifications-status");
+const noticeRetry = by("notifications-retry");
+const noticeList = by("notifications-list");
+const noticeLabels = new Set(["Opened by MacAgent", "MacAgent action completed"]);
+let noticeStream = null;
+let notices = [];
+
+function clearNotices() {
+  notices = [];
+  noticeList.replaceChildren();
+}
+
+function stopNotices() {
+  const current = noticeStream;
+  noticeStream = null;
+  current?.abort();
+  clearNotices();
+}
+
+function renderNotice(data) {
+  if (!data || typeof data.app !== "string" || !/^[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)+$/.test(data.app)
+      || data.app.length > 140 || !noticeLabels.has(data.label)
+      || typeof data.timestamp !== "string" || data.timestamp.length > 36) return;
+  const stamp = Date.parse(data.timestamp);
+  if (!Number.isFinite(stamp)) return;
+  const received = Date.now();
+  notices = notices.filter(item => received - item.received < 300_000);
+  if (!notices.some(item => item.app === data.app && item.timestamp === data.timestamp && item.label === data.label)) {
+    notices = [{ ...data, stamp, received }, ...notices].slice(0, 24);
+  }
+  noticeList.replaceChildren(...notices.map(item => {
+    const row = document.createElement("li");
+    const app = document.createElement("strong");
+    app.textContent = item.app;
+    const label = document.createElement("span");
+    label.textContent = item.label;
+    const time = document.createElement("time");
+    time.dateTime = new Date(item.stamp).toISOString();
+    time.textContent = new Date(item.stamp).toLocaleString();
+    row.append(app, label, time);
+    return row;
+  }));
+  noticeStatus.textContent = notices.length ? "Recent MacAgent actions" : "No recent actions.";
+}
+
+async function connectNotices() {
+  if (!paired || !noticeDrawer.open) return;
+  stopNotices();
+  const controller = new AbortController();
+  noticeStream = controller;
+  const owner = token;
+  const current = () => noticeStream === controller && paired && token === owner && noticeDrawer.open;
+  noticeRetry.hidden = true;
+  noticeStatus.textContent = "Connecting…";
+  try {
+    while (current()) {
+      let enabled = false;
+      const result = await fetch("/api/phone/notifications/stream", {
+        headers: { Authorization: "Bearer " + owner, Accept: "text/event-stream" },
+        signal: controller.signal, cache: "no-store", credentials: "omit", redirect: "error", mode: "same-origin",
+      });
+      if (!result.ok || !result.body || !result.headers.get("content-type")?.includes("text/event-stream")) {
+        clearNotices();
+        throw new Error(result.status === 401 ? "Pair again to read notifications." : "Notifications could not connect.");
+      }
+      const reader = result.body.getReader();
+      const decoder = new TextDecoder();
+      let pending = "";
+      try {
+        while (current()) {
+          const next = await reader.read();
+          if (next.done || !current()) break;
+          pending += decoder.decode(next.value, { stream: true });
+          let end;
+          while ((end = pending.indexOf("\n\n")) !== -1) {
+            const frame = pending.slice(0, end);
+            pending = pending.slice(end + 2);
+            if (frame.length > 2048) throw new Error("Unexpected notification data.");
+            if (frame.startsWith(":")) continue;
+            const parts = frame.split("\n");
+            if (!parts[1]?.startsWith("data: ")) continue;
+            const data = JSON.parse(parts[1].slice(6));
+            if (parts[0] === "event: state") {
+              enabled = data?.enabled === true;
+              if (!enabled) {
+                clearNotices();
+                noticeStatus.textContent = "Notifications are off. Enable approved apps on your Mac.";
+              } else if (!notices.length) noticeStatus.textContent = "No recent actions.";
+            } else if (enabled && parts[0] === "event: notification") renderNotice(data);
+          }
+          if (pending.length > 2048) throw new Error("Unexpected notification data.");
+        }
+      } finally {
+        await reader.cancel().catch(() => {});
+      }
+      if (!enabled) return;
+      // A successful lease closes on the server to release its connection slot.
+      // Avoid rapid reconnections if a proxy closes it immediately.
+      await new Promise(resolve => setTimeout(resolve, 1_000));
+    }
+  } catch (error) {
+    if (!current() || controller.signal.aborted) return;
+    clearNotices();
+    noticeStatus.textContent = error instanceof Error ? error.message : "Notifications unavailable.";
+    noticeRetry.hidden = false;
+  } finally {
+    if (noticeStream === controller) noticeStream = null;
+  }
+}
+
+by("open-notifications").addEventListener("click", () => {
+  noticeDrawer.showModal();
+  void connectNotices();
+});
+noticeDrawer.addEventListener("close", stopNotices);
+noticeRetry.addEventListener("click", () => void connectNotices());
+window.addEventListener("pagehide", stopNotices);
+window.addEventListener("pageshow", event => {
+  if (event.persisted && paired && noticeDrawer.open) void connectNotices();
+});
 
 by("disconnect").addEventListener("click", disconnect);
 by("open-settings").addEventListener("click", () => by("settings").showModal());

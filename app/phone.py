@@ -11,6 +11,7 @@ import stat
 import sys
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
@@ -20,7 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .config import ROOT, settings
 from .phone_app_catalog import local_app_catalog
-from . import audit, phone_actions, phone_activity, phone_clipboard, phone_quick, phone_shortcuts, phone_health
+from . import audit, phone_actions, phone_activity, phone_clipboard, phone_quick, phone_shortcuts, phone_health, phone_notifications
 from .phone_app_icons import phone_app_icon
 from .phone_files import PREVIEW_TYPES, components, list_folder, open_directory
 from .phone_status import running as native_app_running
@@ -207,7 +208,7 @@ async def phone_action_catalog(bundle: str = Query(min_length=3, max_length=140)
 
 @app.post("/api/phone/menu_action", dependencies=[Depends(_pair)])
 @app.post("/api/phone/action", dependencies=[Depends(_pair)])
-async def phone_action(body: AppAction):
+async def phone_action(body: AppAction, request: Request):
     start = time.monotonic()
     ok = False
     try:
@@ -232,6 +233,38 @@ async def phone_action(body: AppAction):
                                     ok, (time.monotonic() - start) * 1000, "phone")
         except OSError as error:
             raise HTTPException(503, "Audit write failed. Check the Mac before retrying.") from error
+
+        if ok:
+            phone_notifications.record(body.bundle, "action", phone_notifications.epoch(request.headers.get("authorization", "")), _apps())
+
+
+@app.get("/api/phone/notifications/stream", dependencies=[Depends(_pair)])
+async def phone_notification_stream(request: Request):
+    site = request.headers.get("sec-fetch-site", "")
+    origin = request.headers.get("origin")
+    if site not in {"", "same-origin", "none"}:
+        raise HTTPException(403, "Open notifications in the same MacAgent companion.")
+    if origin is not None:
+        try:
+            parts = urlsplit(origin)
+            valid_origin = (parts.netloc == request.url.netloc and parts.scheme == request.url.scheme
+                            and not any((parts.username, parts.password, parts.path, parts.query, parts.fragment)))
+        except ValueError:
+            valid_origin = False
+        if not valid_origin:
+            raise HTTPException(403, "Open notifications in the same MacAgent companion.")
+    def authorized() -> bool:
+        try:
+            _pair(request)
+        except HTTPException:
+            return False
+        return True
+
+    auth_epoch = phone_notifications.epoch(request.headers.get("authorization", ""))
+    return phone_notifications.NotificationResponse(
+        phone_notifications.stream(auth_epoch, _apps, authorized),
+        media_type="text/event-stream", headers={"X-Accel-Buffering": "no"},
+    )
 
 
 class ShortcutRun(BaseModel):
@@ -309,7 +342,7 @@ def phone_icon(bundle: str):
 
 
 @app.post("/api/phone/open", dependencies=[Depends(_pair)])
-async def phone_open(body: AppOpen):
+async def phone_open(body: AppOpen, request: Request):
     started = time.monotonic()
     result = "failed"
     try:
@@ -340,6 +373,7 @@ async def phone_open(body: AppOpen):
         if code:
             raise HTTPException(404, "Could not open that Mac app.")
         result = "opened"
+        phone_notifications.record(body.bundle, "opened", phone_notifications.epoch(request.headers.get("authorization", "")), _apps())
         return {"ok": True}
     finally:
         duration = (time.monotonic() - started) * 1000

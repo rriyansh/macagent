@@ -25,6 +25,10 @@
       <div><h1>MAKE AGENT</h1><p class="connection-status" id="connection" role="status">Connected</p></div>
       <div class="top-actions">
         <button type="button" id="open-clipboard" class="quiet" aria-haspopup="dialog" hidden>Clipboard</button>
+
+        <button type="button" id="open-notifications" class="quiet" aria-label="Notifications" aria-haspopup="dialog" title="Notifications">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>
+        </button>
         <button type="button" id="open-history" class="quiet" aria-haspopup="dialog">History</button>
         <button type="button" id="open-settings" class="quiet" aria-haspopup="dialog">Settings</button>
       </div>
@@ -134,6 +138,13 @@
     <button type="button" id="clipboard-copy" class="quiet">Copy on this device</button>
   </div>
   <p id="clipboard-status" class="hint" role="status"></p>
+</dialog>
+<dialog id="notification-drawer" class="history-sheet" aria-labelledby="notification-title">
+  <form method="dialog" class="dialog-header"><h2 id="notification-title">Notifications</h2><button class="quiet">Close</button></form>
+  <p class="hint">Only successful MacAgent actions for apps approved on your Mac appear here. This does not read macOS notifications.</p>
+  <p id="notifications-status" class="hint" role="status"></p>
+  <ul id="notifications-list" aria-label="Recent MacAgent actions"></ul>
+  <button id="notifications-retry" class="quiet" type="button" hidden>Reconnect</button>
 </dialog>
 </body>
 </html>
