@@ -17,6 +17,120 @@ for (const button of controls) button.addEventListener("click", () => {
   if (button.dataset.panel === "apps-panel") loadAppCatalog();
 });
 
+const appIconURLs = new Map();
+const iconJobs = new Map();
+const iconQueue = [];
+let iconObserver = null, iconController = new AbortController(), activeIcons = 0;
+
+function paintAppIcon(bundle, url) {
+  for (const item of by("app-catalog").querySelectorAll("[data-app-icon]")) {
+    if (item.dataset.appIcon !== bundle) continue;
+    const image = item.querySelector("img");
+    image.onload = () => { image.hidden = false; };
+    image.onerror = () => { image.hidden = true; };
+    image.src = url;
+  }
+}
+
+function clearAppIcons() {
+  iconObserver?.disconnect();
+  iconController.abort();
+  iconController = new AbortController();
+  iconQueue.length = 0;
+  iconJobs.clear();
+  for (const url of appIconURLs.values()) URL.revokeObjectURL(url);
+  appIconURLs.clear();
+}
+
+function pumpAppIcons() {
+  while (activeIcons < 2 && iconQueue.length) {
+    const job = iconQueue.shift();
+    const {bundle, controller} = job;
+    const visible = Array.from(by("app-catalog").querySelectorAll("[data-app-icon]"))
+      .some(item => item.dataset.appIcon === bundle);
+    if (!visible || !paired || controller.signal.aborted) {
+      if (iconJobs.get(bundle) === job) iconJobs.delete(bundle);
+      continue;
+    }
+    ++activeIcons;
+    (async () => {
+      try {
+        const response = await api("icon/" + encodeURIComponent(bundle), undefined, controller.signal);
+        if (!/^image\/png(?:;|$)/i.test(response.headers.get("Content-Type") || "")) return;
+        const blob = await response.blob();
+        if (!paired || controller !== iconController || blob.size === 0 || blob.size > 131072) return;
+        const url = URL.createObjectURL(blob);
+        appIconURLs.set(bundle, url);
+        while (appIconURLs.size > 96) {
+          const oldest = appIconURLs.keys().next().value;
+          URL.revokeObjectURL(appIconURLs.get(oldest));
+          appIconURLs.delete(oldest);
+        }
+        paintAppIcon(bundle, url);
+      } catch {
+        // A missing or invalid icon keeps the local fallback visible.
+      } finally {
+        if (iconJobs.get(bundle) === job) iconJobs.delete(bundle);
+        --activeIcons;
+        pumpAppIcons();
+      }
+    })();
+  }
+}
+
+function queueAppIcon(item) {
+  const bundle = item.dataset.appIcon;
+  if (!paired || !/^[a-zA-Z0-9]+(?:[.-][a-zA-Z0-9]+)+$/.test(bundle || "") || bundle.length > 140) return;
+  if (appIconURLs.has(bundle)) {
+    const url = appIconURLs.get(bundle);
+    appIconURLs.delete(bundle);
+    appIconURLs.set(bundle, url);
+    paintAppIcon(bundle, url);
+    return;
+  }
+  if (iconJobs.has(bundle)) return;
+  const job = {bundle, controller:iconController};
+  iconJobs.set(bundle, job);
+  iconQueue.push(job);
+  pumpAppIcons();
+}
+
+function observeAppIcons() {
+  const items = by("app-catalog").querySelectorAll("[data-app-icon]");
+  if (!window.IntersectionObserver) {
+    for (const item of Array.from(items).slice(0, 12)) queueAppIcon(item);
+    return;
+  }
+  if (!iconObserver) iconObserver = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      iconObserver.unobserve(entry.target);
+      queueAppIcon(entry.target);
+    }
+  }, {rootMargin:"120px"});
+  for (const item of items) iconObserver.observe(item);
+}
+
+function appIconElement(app) {
+  const wrapper = document.createElement("span");
+  const fallback = document.createElement("span");
+  const image = document.createElement("img");
+  wrapper.className = "catalog-icon";
+  if (!app.unverified) wrapper.dataset.appIcon = app.bundle;
+  wrapper.setAttribute("aria-hidden", "true");
+  fallback.textContent = Array.from(app.name.trim())[0]?.toUpperCase() || "•";
+  image.alt = "";
+  image.hidden = true;
+  image.width = image.height = 40;
+  wrapper.append(fallback, image);
+  return wrapper;
+}
+
+window.addEventListener("pagehide", clearAppIcons);
+window.addEventListener("pageshow", event => {
+  if (event.persisted && paired) showApps();
+});
+
 function showApps() {
   const query = by("app-search").value.trim().toLowerCase();
   const match = apps.filter(id => id.toLowerCase().includes(query));
@@ -24,6 +138,7 @@ function showApps() {
   by("apps").querySelector("button").disabled = match.length === 0;
   by("apps").hidden = appCatalog?.available === true;
   const list = by("app-catalog");
+  iconObserver?.disconnect();
   list.hidden = !appCatalog?.available;
   list.replaceChildren();
   if (list.hidden) return;
@@ -49,7 +164,7 @@ function showApps() {
     } else {
       action.textContent = "Not allowed";
     }
-    row.append(info, action);
+    row.append(appIconElement(app), info, action);
     list.append(row);
   }
   if (!visible.length) {
@@ -57,6 +172,7 @@ function showApps() {
     row.textContent = query ? "No apps match your search." : "No apps found.";
     list.append(row);
   }
+  observeAppIcons();
 }
 
 async function loadAppCatalog(refresh = false) {
@@ -172,6 +288,7 @@ function disconnect() {
   by("history-drawer").close();
   by("disconnect-confirm").open = false;
   appCatalog = null;
+  clearAppIcons();
   ++catalogGeneration;
   by("refresh-apps").disabled = false;
   by("app-catalog-status").textContent = "";

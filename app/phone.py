@@ -14,13 +14,14 @@ from pathlib import Path
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
 from .config import ROOT, settings
 from .phone_app_catalog import local_app_catalog
 from . import audit, phone_actions, phone_activity
+from .phone_app_icons import phone_app_icon
 from .phone_files import PREVIEW_TYPES, components, list_folder, open_directory
 from .phone_status import running as native_app_running
 
@@ -97,7 +98,7 @@ async def headers(request: Request, next_handler):
     response = await next_handler(request)
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; script-src 'self'; style-src 'self'; "
-        "frame-ancestors 'none'; object-src 'none'; base-uri 'none'"
+        "img-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"
     )
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -199,6 +200,13 @@ def phone_launch_history():
         return {"events": phone_activity.recent()}
     except OSError as error:
         raise HTTPException(503, "Private activity history is unavailable.") from error
+
+
+@app.get("/api/phone/icon/{bundle}", dependencies=[Depends(_pair)])
+def phone_icon(bundle: str):
+    if len(bundle) > 140 or not BUNDLE.fullmatch(bundle):
+        raise HTTPException(400, "Invalid app identifier.")
+    return Response(phone_app_icon(bundle), media_type="image/png")
 
 
 @app.post("/api/phone/open", dependencies=[Depends(_pair)])
