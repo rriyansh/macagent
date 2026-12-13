@@ -268,7 +268,95 @@ function setConnection(connected) {
   node.textContent = connected ? "Connected" : "Connection lost";
 }
 
+let clipboardOperation = null;
+const clipboardPanel = by("clipboard-sheet");
+const clipboardText = by("clipboard-text");
+const clipboardTrigger = by("open-clipboard");
+const clipboardStatus = by("clipboard-status");
+const clipboardPull = by("clipboard-pull");
+const clipboardPush = by("clipboard-push");
+const clipboardCopy = by("clipboard-copy");
+const clipboardByteLimit = 10 * 1024;
+
+function setClipboardBusy(busy) {
+  clipboardPull.disabled = busy;
+  clipboardPush.disabled = busy;
+  clipboardCopy.disabled = busy;
+  clipboardText.readOnly = busy;
+}
+
+function clearClipboardPanel() {
+  clipboardOperation?.abort();
+  clipboardOperation = null;
+  clipboardText.value = "";
+  clipboardStatus.textContent = "";
+  setClipboardBusy(false);
+}
+
+function closeClipboardPanel() {
+  if (clipboardPanel.open) clipboardPanel.close();
+  clearClipboardPanel();
+}
+
+async function transferClipboard(pull) {
+  if (!paired || clipboardTrigger.hidden || !clipboardPanel.open || clipboardOperation) return;
+  const text = pull ? "" : clipboardText.value;
+  if (!pull && !text) {
+    clipboardStatus.textContent = "Paste or type text before replacing the Mac clipboard.";
+    return;
+  }
+  if (!pull && new TextEncoder().encode(text).byteLength > clipboardByteLimit) {
+    clipboardStatus.textContent = "This text exceeds 10 KiB.";
+    return;
+  }
+  const owner = token;
+  const controller = new AbortController();
+  clipboardOperation = controller;
+  setClipboardBusy(true);
+  clipboardStatus.textContent = pull ? "Reading from Mac…" : "Sending to Mac…";
+  try {
+    const response = await api("clipboard", pull ? undefined : {text}, controller.signal);
+    const result = await response.json();
+    if (owner !== token || clipboardOperation !== controller || !clipboardPanel.open) return;
+    if (pull) {
+      if (typeof result.text !== "string" || new TextEncoder().encode(result.text).byteLength > clipboardByteLimit) {
+        throw new Error("The Mac returned invalid clipboard text.");
+      }
+      clipboardText.value = result.text;
+      clipboardStatus.textContent = result.text ? "Mac clipboard text is ready to copy." : "No text was returned.";
+    } else {
+      clipboardStatus.textContent = "Mac clipboard replaced.";
+    }
+  } catch (error) {
+    if (clipboardOperation === controller && error.name !== "AbortError") clipboardStatus.textContent = error.message;
+  } finally {
+    if (clipboardOperation === controller) {
+      clipboardOperation = null;
+      setClipboardBusy(false);
+    }
+  }
+}
+
+clipboardTrigger.addEventListener("click", () => {
+  if (paired && !clipboardTrigger.hidden && !clipboardPanel.open) clipboardPanel.showModal();
+});
+clipboardPanel.addEventListener("close", clearClipboardPanel);
+clipboardPull.addEventListener("click", () => void transferClipboard(true));
+clipboardPush.addEventListener("click", () => void transferClipboard(false));
+clipboardCopy.addEventListener("click", async () => {
+  if (!paired || !clipboardPanel.open || !clipboardText.value || clipboardOperation) return;
+  try {
+    await navigator.clipboard.writeText(clipboardText.value);
+    if (clipboardPanel.open) clipboardStatus.textContent = "Copied on this device.";
+  } catch {
+    if (clipboardPanel.open) clipboardStatus.textContent = "Select and copy the text manually.";
+  }
+});
+window.addEventListener("pagehide", closeClipboardPanel);
+
 function disconnect() {
+  closeClipboardPanel();
+  clipboardTrigger.hidden = true;
   stream?.abort();
   stream = null;
   by("send").disabled = false;
@@ -336,6 +424,7 @@ by("pair").addEventListener("submit", async event => {
     showApps();
     by("token").value = "";
     paired = true;
+    clipboardTrigger.hidden = response.clipboard_enabled !== true;
     setConnection(true);
     document.body.dataset.paired = "true";
     by("pair-view").hidden = true;

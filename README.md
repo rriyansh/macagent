@@ -132,6 +132,8 @@ The phone companion remains text-only even when you choose the same model.
 
 ## iPhone companion (private HTTPS)
 
+**Clipboard (off by default):** On the Mac only, set `PHONE_CLIPBOARD_ENABLED=true` in the local `.env` and restart the phone companion. Pair in the browser, then open **Clipboard** and explicitly pull from the Mac or replace its clipboard. This transfers only plain UTF-8 text up to 10 KiB. It never polls or syncs automatically. Closing the panel clears its text. Only action metadata is audited, never the clipboard text or its hash. Keep this off on shared Macs or if clipboard text often contains secrets.
+
 **Apps:** The paired launcher can search installed app bundles under the Mac’s Applications, user Applications, and system Applications folders. Refresh rescans no more than once every 15 seconds. Results are bounded and omit paths; discovered apps remain blocked unless their bundle IDs are in `PHONE_APPS`. Apps elsewhere and running-process state are not included. When available, a fixed Spotlight query augments the same three roots. App icons are converted on the Mac from scoped ICNS resources, reveal no filesystem paths, and use a generic placeholder when unavailable.
 
 1. On the Mac, create a dedicated folder, such as `mkdir -p ~/MacAgentPhone`. Put only text files you want to edit from the phone there.

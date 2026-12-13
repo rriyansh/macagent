@@ -20,13 +20,15 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .config import ROOT, settings
 from .phone_app_catalog import local_app_catalog
-from . import audit, phone_actions, phone_activity
+from . import audit, phone_actions, phone_activity, phone_clipboard
 from .phone_app_icons import phone_app_icon
 from .phone_files import PREVIEW_TYPES, components, list_folder, open_directory
 from .phone_status import running as native_app_running
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 MAX_FILE = 128 * 1024
+MAX_CLIPBOARD_REQUEST = 6 * phone_clipboard.MAX_BYTES + 64
+CLIPBOARD_SLOT = asyncio.Semaphore(1)
 TEXT_TYPES = {".txt", ".md", ".csv"}
 BUNDLE = re.compile(r"[a-zA-Z0-9]+(?:[.-][a-zA-Z0-9]+)+")
 TOKEN = re.compile(r"[a-f0-9]{64}")
@@ -474,9 +476,81 @@ async def _text_stream(body: PhoneChat):
                 yield display.pending
 
 
+def _clipboard_enabled() -> None:
+    if not phone_clipboard.enabled():
+        raise HTTPException(403, "Clipboard sharing is disabled on this Mac.")
+
+
+async def _transfer_clipboard(direction: str, request: Request, value: bytes = b""):
+    if CLIPBOARD_SLOT.locked():
+        raise HTTPException(429, "Another clipboard transfer is in progress.")
+    async with CLIPBOARD_SLOT:
+        try:
+            await asyncio.to_thread(audit.check_writable)
+        except OSError as error:
+            raise HTTPException(503, "Private audit is unavailable; no clipboard action was run.") from error
+        started = time.perf_counter()
+        ok = False
+        try:
+            result = await phone_clipboard.transfer(direction, request.is_disconnected, value)
+            ok = True
+            return result
+        except phone_clipboard.TextTooLarge as error:
+            raise HTTPException(413, "Clipboard text must be at most 10 KiB.") from error
+        except phone_clipboard.InvalidText as error:
+            raise HTTPException(415, "Only plain UTF-8 clipboard text is supported.") from error
+        except phone_clipboard.ClientDisconnected as error:
+            raise HTTPException(499, "Clipboard transfer cancelled.") from error
+        except TimeoutError as error:
+            raise HTTPException(504, "Clipboard transfer timed out.") from error
+        except OSError as error:
+            raise HTTPException(503, "The Mac clipboard is unavailable.") from error
+        finally:
+            try:
+                await asyncio.to_thread(audit.record_action, "clipboard_" + direction, ok,
+                                        (time.perf_counter() - started) * 1000)
+            except OSError:
+                if ok:
+                    raise HTTPException(503, "Clipboard action completed, but private audit could not be written.")
+
+
+@app.get("/api/phone/clipboard", dependencies=[Depends(_pair), Depends(_clipboard_enabled)])
+async def phone_clipboard_pull(request: Request):
+    return {"text": await _transfer_clipboard("pull", request)}
+
+
+@app.post("/api/phone/clipboard", dependencies=[Depends(_pair), Depends(_clipboard_enabled)])
+async def phone_clipboard_push(request: Request):
+    content_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
+    if content_type != "application/json" or request.headers.get("content-encoding", "identity").lower() != "identity":
+        raise HTTPException(415, "Send an uncompressed JSON object containing text.")
+    raw = bytearray()
+    async for chunk in request.stream():
+        if len(chunk) > MAX_CLIPBOARD_REQUEST - len(raw):
+            raise HTTPException(413, "Clipboard request is too large.")
+        raw.extend(chunk)
+    try:
+        body = json.loads(raw.decode("utf-8"))
+    except (UnicodeError, ValueError, RecursionError) as error:
+        raise HTTPException(422, "Send an object containing a plain text field.") from error
+    if type(body) is not dict or set(body) != {"text"} or type(body["text"]) is not str:
+        raise HTTPException(422, "Send an object containing a plain text field.")
+    try:
+        encoded = phone_clipboard.text_bytes(body["text"])
+    except phone_clipboard.TextTooLarge as error:
+        raise HTTPException(413, "Clipboard text must be at most 10 KiB.") from error
+    except phone_clipboard.InvalidText as error:
+        raise HTTPException(415, "Only plain UTF-8 clipboard text is supported.") from error
+    await _transfer_clipboard("push", request, encoded)
+    return {"ok": True}
+
+
 @app.get("/api/phone/status", dependencies=[Depends(_pair)])
 async def phone_status():
-    return {"provider": _phone_provider()}
+    status = {"provider": _phone_provider()}
+    if phone_clipboard.enabled():
+        status["clipboard_enabled"] = True
+    return status
 
 
 @app.get("/api/phone/models", dependencies=[Depends(_pair)])

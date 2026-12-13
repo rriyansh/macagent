@@ -14,6 +14,7 @@ _TOOL = re.compile(r"[A-Za-z0-9_.:-]{1,140}")
 _RISKS = {"low", "medium", "high", "unknown"}
 _SOURCES = {"phone", "desktop"}
 _MAX_BYTES = 16 * 1024 * 1024
+_ACTION_ONLY = {"clipboard_pull", "clipboard_push"}
 
 
 def _open(flags: int) -> int:
@@ -44,7 +45,7 @@ def check_writable() -> None:
 
 
 def record(tool: str, args: dict, risk: str, ok: bool, duration_ms: float, source: str) -> None:
-    # Salt each entry to prevent guessing low-entropy clipboard/password values.
+    # Salt each entry to prevent guessing low-entropy tool arguments.
     # The salt and serialized arguments remain in memory only.
     payload = json.dumps(args, sort_keys=True, ensure_ascii=True, default=lambda _: None).encode()
     digest = hashlib.sha256(secrets.token_bytes(32) + payload).hexdigest()
@@ -57,6 +58,24 @@ def record(tool: str, args: dict, risk: str, ok: bool, duration_ms: float, sourc
         "duration_ms": round(max(0, duration_ms), 1),
         "source": source if source in _SOURCES else "unknown",
     }
+    _append(row)
+
+
+def record_action(tool: str, ok: bool, duration_ms: float) -> None:
+    """Store action metadata only; never accept or digest transferred content."""
+    if tool not in _ACTION_ONLY:
+        raise ValueError("Unknown metadata-only action")
+    _append({
+        "ts": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
+        "tool": tool,
+        "risk_level": "medium",
+        "result_ok": bool(ok),
+        "duration_ms": round(max(0, duration_ms), 1),
+        "source": "phone",
+    })
+
+
+def _append(row: dict) -> None:
     fd = _open(os.O_WRONLY | os.O_APPEND | os.O_CREAT)
     try:
         if os.fstat(fd).st_size >= _MAX_BYTES:
@@ -85,17 +104,24 @@ def page(number: int, size: int = 50) -> tuple[list[dict], bool]:
         try:
             row = json.loads(raw)
             ts = datetime.fromisoformat(row["ts"])
-            tool, digest, risk, source = (row[key] for key in ("tool", "args_hash", "risk_level", "source"))
+            tool, risk, source = (row[key] for key in ("tool", "risk_level", "source"))
+            digest = row.get("args_hash")
             duration, ok = row["duration_ms"], row["result_ok"]
-            if not (_TOOL.fullmatch(tool) and re.fullmatch(r"[a-f0-9]{64}", digest)
+            digest_valid = (digest is None and source == "phone") if tool in _ACTION_ONLY else (
+                isinstance(digest, str) and re.fullmatch(r"[a-f0-9]{64}", digest) is not None
+            )
+            if not (_TOOL.fullmatch(tool) and digest_valid
                     and risk in _RISKS and source in _SOURCES and type(ok) is bool
                     and type(duration) in (float, int) and 0 <= duration < 3_600_000):
                 continue
         except (ValueError, TypeError, KeyError, OverflowError):
             continue
         if seen >= offset:
-            selected.append({"ts": ts.isoformat(), "tool": tool, "args_hash": digest, "risk_level": risk,
-                             "result_ok": ok, "duration_ms": duration, "source": source})
+            event = {"ts": ts.isoformat(), "tool": tool, "risk_level": risk,
+                     "result_ok": ok, "duration_ms": duration, "source": source}
+            if digest is not None:
+                event["args_hash"] = digest
+            selected.append(event)
             if len(selected) > size:
                 return selected[:size], True
         seen += 1

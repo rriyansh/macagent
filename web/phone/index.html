@@ -24,6 +24,7 @@
     <header class="header">
       <div><h1>MAKE AGENT</h1><p class="connection-status" id="connection" role="status">Connected</p></div>
       <div class="top-actions">
+        <button type="button" id="open-clipboard" class="quiet" aria-haspopup="dialog" hidden>Clipboard</button>
         <button type="button" id="open-history" class="quiet" aria-haspopup="dialog">History</button>
         <button type="button" id="open-settings" class="quiet" aria-haspopup="dialog">Settings</button>
       </div>
@@ -88,6 +89,18 @@
     <div id="audit-pages" hidden><button id="audit-prev" type="button" class="quiet">Previous</button>
       <span id="audit-page" role="status"></span><button id="audit-next" type="button" class="quiet">Next</button></div>
   </section>
+</dialog>
+<dialog id="clipboard-sheet" class="settings-sheet clipboard-sheet" aria-labelledby="clipboard-title">
+  <form method="dialog" class="dialog-header"><h2 id="clipboard-title">Clipboard</h2><button class="quiet">Close</button></form>
+  <p class="hint">Plain text only, up to 10 KiB. Clipboard contents can contain secrets. Nothing transfers until you choose an action.</p>
+  <label for="clipboard-text">Text</label>
+  <textarea id="clipboard-text" rows="7" maxlength="10240" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby="clipboard-status"></textarea>
+  <div class="clipboard-actions">
+    <button type="button" id="clipboard-pull" class="quiet">Pull from Mac</button>
+    <button type="button" id="clipboard-push">Replace Mac clipboard</button>
+    <button type="button" id="clipboard-copy" class="quiet">Copy on this device</button>
+  </div>
+  <p id="clipboard-status" class="hint" role="status"></p>
 </dialog>
 </body>
 </html>
