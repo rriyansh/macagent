@@ -192,6 +192,7 @@ def _catalog(refresh: bool = False):
         "available": sys.platform == "darwin",
         "cached": cached,
         "truncated": truncated,
+        "launch_mode": "discovered" if _discover_launch_enabled() else "allowlist",
         "apps": [{"bundle": bundle, "name": name, "launchable": bundle in allowed}
                  for bundle, name in discovered],
     }

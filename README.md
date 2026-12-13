@@ -186,7 +186,7 @@ permissions, real hardware, or your tailnet.
 - **Phone won’t pair:** use the Serve HTTPS URL, the phone token, and a
   device signed into the intended tailnet. Don’t change either bind host
   to a LAN or public address to work around pairing.
-- **App shown but blocked:** enable `PHONE_LAUNCH_DISCOVERED` locally and restart the phone service, or add the exact bundle ID to `PHONE_LAUNCH_APPS`. An app outside the trusted roots is never auto-allowed.
+- **App shown but blocked:** the Apps tab shows which launch mode is active. To open more apps, enable `PHONE_LAUNCH_DISCOVERED` locally and restart the phone service, or add the exact bundle ID to `PHONE_LAUNCH_APPS`. An app outside the trusted roots is never auto-allowed.
 - **Preview ends or won’t start:** check the local window approval,
   Mac permissions, and Tailscale identity. Close other windows for the
   selected app. Never enable broader capture as a workaround.

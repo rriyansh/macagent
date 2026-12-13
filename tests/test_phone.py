@@ -274,15 +274,18 @@ def test_discovered_launch_opt_in_is_path_bound_and_launch_only(monkeypatch, tmp
     path = "/api/phone/open"
     payload = {"bundle": bundle}
     assert api.post(path, headers=AUTH, json=payload).status_code == 403
-    assert not api.get("/api/phone/app-catalog", headers=AUTH).json()["apps"][0]["launchable"]
+    manual = api.get("/api/phone/app-catalog", headers=AUTH).json()
+    assert manual["launch_mode"] == "allowlist"
+    assert not manual["apps"][0]["launchable"]
 
     monkeypatch.setenv("PHONE_LAUNCH_DISCOVERED", "true")
     assert api.post(path, json=payload).status_code == 401
     assert api.post(path, headers=AUTH, json=payload).json() == {"ok": True}
     assert commands == [("/usr/bin/open", str(location))]
     assert bundle not in api.get("/api/phone/apps", headers=AUTH).json()["apps"]
-    assert any(app["bundle"] == bundle and app["launchable"]
-               for app in api.get("/api/phone/app-catalog", headers=AUTH).json()["apps"])
+    auto = api.get("/api/phone/app-catalog", headers=AUTH).json()
+    assert auto["launch_mode"] == "discovered"
+    assert any(app["bundle"] == bundle and app["launchable"] for app in auto["apps"])
 
     native_entry = api.get("/api/native/apps", headers=AUTH).json()["apps"][0]
     assert native_entry["launchable"] and not native_entry["native_eligible"]

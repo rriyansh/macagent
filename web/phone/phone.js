@@ -306,6 +306,17 @@ function showApps() {
   observeAppIcons();
 }
 
+function showLaunchMode(result) {
+  const help = by("app-launch-help");
+  if (result.available !== true) {
+    help.textContent = "Installed app discovery requires macOS.";
+  } else if (result.launch_mode === "discovered") {
+    help.textContent = "Discovered apps can open from this phone. Preview and quick actions still require separate permission.";
+  } else {
+    help.textContent = "Only allowlisted apps can open. On the Mac, add an app to PHONE_LAUNCH_APPS, or enable PHONE_LAUNCH_DISCOVERED for supported installed apps. Then restart the phone companion.";
+  }
+}
+
 async function loadAppCatalog(refresh = false, background = false) {
   if (!paired || (appCatalog && !refresh && !background)) return;
   const owner = token;
@@ -323,6 +334,7 @@ async function loadAppCatalog(refresh = false, background = false) {
     const next = {available:result.available === true, apps:discovered};
     const changed = JSON.stringify(appCatalog) !== JSON.stringify(next);
     appCatalog = next;
+    showLaunchMode(result);
     label.textContent = !appCatalog.available ? "App discovery requires macOS."
       : result.cached && refresh ? "Recently scanned; showing current results."
       : result.truncated ? "App scan reached its limit." : "Installed apps";
@@ -696,6 +708,7 @@ function disconnect() {
   ++catalogGeneration;
   by("refresh-apps").disabled = false;
   by("app-catalog-status").textContent = "";
+  by("app-launch-help").textContent = "Checking launch settings…";
   by("app-catalog").replaceChildren();
   stopAppStatus();
   by("app-search").value = "";
