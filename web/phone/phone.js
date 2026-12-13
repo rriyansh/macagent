@@ -4,6 +4,7 @@ let token = "", stream = null, provider = "", apps = [], paired = false;
 let conversations = [], active = null;
 let appCatalog = null, catalogGeneration = 0;
 let activeBundle = "", appTimer = null, appPollVersion = 0;
+let activity = [], activityVersion = 0;
 const status = text => { by(paired ? "status" : "pair-status").textContent = text; };
 const log = by("messages");
 const controls = document.querySelectorAll("[data-panel]");
@@ -157,6 +158,10 @@ function disconnect() {
   by("send").disabled = false;
   by("stop").hidden = true;
   conversations = [];
+  activity = [];
+  ++activityVersion;
+  by("activity-list").replaceChildren();
+  by("activity-filter").value = "";
   active = null;
   token = "";
   provider = "";
@@ -188,6 +193,8 @@ by("open-settings").addEventListener("click", () => by("settings").showModal());
 by("open-history").addEventListener("click", () => {
   renderConversations();
   by("history-drawer").showModal();
+  renderActivity();
+  void refreshActivity();
 });
 by("theme").addEventListener("change", event => {
   document.body.dataset.theme = event.target.value;
@@ -291,6 +298,51 @@ function newConversation() {
   if (by("history-drawer").open) by("history-drawer").close();
   by("message").focus();
 }
+
+async function refreshActivity() {
+  const version = ++activityVersion;
+  by("activity-status").textContent = "Loading app activity…";
+  try {
+    const result = await (await api("activity")).json();
+    if (version !== activityVersion) return;
+    activity = Array.isArray(result.events) ? result.events : [];
+    by("activity-status").textContent = "";
+    renderActivity();
+  } catch {
+    if (version !== activityVersion) return;
+    by("activity-status").textContent = "App activity unavailable.";
+  }
+}
+
+function renderActivity() {
+  const view = by("history-view").value;
+  const showChats = view === "all" || view === "chats";
+  for (const id of ["chat-history-hint", "new-chat", "conversations"]) by(id).hidden = !showChats;
+  by("activity-section").hidden = view === "chats";
+  const query = by("activity-filter").value.trim().toLowerCase();
+  const shown = activity.filter(item => ((item.args?.bundle || "").toLowerCase().includes(query))
+    && (view !== "errors" || item.result !== "opened"));
+  const list = by("activity-list");
+  list.replaceChildren();
+  for (const item of shown) {
+    const li = document.createElement("li");
+    const details = document.createElement("details");
+    const title = document.createElement("summary");
+    const information = document.createElement("p");
+    title.textContent = (item.args?.bundle || "App launch") + " · " + item.result;
+    information.textContent = new Date(item.ts).toLocaleString() + " · " + item.duration_ms + " ms";
+    details.append(title, information);
+    li.append(details);
+    list.append(li);
+  }
+  if (!shown.length) {
+    const item = document.createElement("li");
+    item.textContent = "No matching app activity.";
+    list.append(item);
+  }
+}
+by("history-view").addEventListener("change", renderActivity);
+by("activity-filter").addEventListener("input", renderActivity);
 
 function renderConversations() {
   const list = by("conversations");

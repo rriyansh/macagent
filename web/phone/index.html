@@ -74,9 +74,16 @@
 </dialog>
 <dialog id="history-drawer" class="history-sheet" aria-labelledby="history-title">
   <form method="dialog" class="dialog-header"><h2 id="history-title">History</h2><button class="quiet">Close</button></form>
-  <p class="hint">Conversations stay in this tab until you disconnect or reload.</p>
+  <label>View <select id="history-view"><option value="all">All</option><option value="chats">Chats</option><option value="tools">Tool calls</option><option value="errors">Errors</option></select></label>
+  <p class="hint" id="chat-history-hint">Conversations stay in this tab until you disconnect or reload.</p>
   <button type="button" id="new-chat">New chat</button>
   <ul id="conversations"></ul>
+  <section id="activity-section" aria-labelledby="activity-title">
+    <h3 id="activity-title">App activity</h3>
+    <label>Filter by app <input id="activity-filter" type="search" autocomplete="off"></label>
+    <p id="activity-status" class="hint" role="status"></p>
+    <ul id="activity-list"></ul>
+  </section>
 </dialog>
 </body>
 </html>

@@ -9,6 +9,7 @@ import os
 import re
 import stat
 import sys
+import time
 from pathlib import Path
 
 import httpx
@@ -19,6 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .config import ROOT, settings
 from .phone_app_catalog import local_app_catalog
+from . import phone_activity
 from .phone_files import PREVIEW_TYPES, components, list_folder, open_directory
 from .phone_status import running as native_app_running
 
@@ -150,25 +152,53 @@ async def phone_app_status(bundle: str = Query(min_length=3, max_length=140)):
     return {"bundle": bundle, "running": await native_app_running(bundle)}
 
 
+@app.get("/api/phone/activity", dependencies=[Depends(_pair)])
+def phone_launch_history():
+    try:
+        return {"events": phone_activity.recent()}
+    except OSError as error:
+        raise HTTPException(503, "Private activity history is unavailable.") from error
+
+
 @app.post("/api/phone/open", dependencies=[Depends(_pair)])
 async def phone_open(body: AppOpen):
-    if body.bundle not in _apps():
-        raise HTTPException(403, "App not on the Mac's allowlist.")
-    if sys.platform != "darwin":
-        raise HTTPException(501, "Opening Mac apps requires macOS.")
-    proc = await asyncio.create_subprocess_exec(
-        "/usr/bin/open", "-b", body.bundle,
-        stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
-    )
+    started = time.monotonic()
+    result = "failed"
     try:
-        code = await asyncio.wait_for(proc.wait(), timeout=6)
-    except TimeoutError as error:
-        proc.kill()
-        await proc.wait()
-        raise HTTPException(504, "Opening the app timed out.") from error
-    if code:
-        raise HTTPException(404, "Could not open that Mac app.")
-    return {"ok": True}
+        if body.bundle not in _apps():
+            result = "denied"
+            raise HTTPException(403, "App not on the Mac's allowlist.")
+        if sys.platform != "darwin":
+            result = "unavailable"
+            raise HTTPException(501, "Opening Mac apps requires macOS.")
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                "/usr/bin/open", "-b", body.bundle,
+                stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+            )
+        except OSError as error:
+            raise HTTPException(503, "Mac app launcher is unavailable.") from error
+        try:
+            code = await asyncio.wait_for(proc.wait(), timeout=6)
+        except TimeoutError as error:
+            result = "timed_out"
+            if proc.returncode is None:
+                try:
+                    proc.kill()
+                except ProcessLookupError:
+                    pass
+            await proc.wait()
+            raise HTTPException(504, "Opening the app timed out.") from error
+        if code:
+            raise HTTPException(404, "Could not open that Mac app.")
+        result = "opened"
+        return {"ok": True}
+    finally:
+        try:
+            await asyncio.to_thread(phone_activity.log_launch, body.bundle, result, (time.monotonic() - started) * 1000)
+        except OSError:
+            # A non-writable audit file must not leak its path or the request.
+            pass
 
 
 @app.get("/api/phone/files", dependencies=[Depends(_pair)])

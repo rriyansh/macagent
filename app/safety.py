@@ -44,7 +44,10 @@ def _audit_rotate() -> None:
 
 
 def audit_log(tool: str, input: dict, risk_level: str, approved_by: str | None, result: str, duration_ms: float) -> None:
-    """Append a JSON line to the audit log."""
+    """Append a JSON line to the audit log, never recording clipboard payloads."""
+    if tool.casefold().startswith(("clipboard_", "pbcopy", "pbpaste")):
+        input = {}
+        result = "[clipboard content omitted]"
     try:
         _audit_rotate()
         AUDIT_LOG_DIR.mkdir(parents=True, exist_ok=True)

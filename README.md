@@ -118,6 +118,12 @@ The phone companion remains text-only even when you choose the same model.
 3. Start the separate companion with `./run.sh phone`. Use [Tailscale Serve](https://tailscale.com/kb/1312/serve) to share **only** `http://127.0.0.1:8766` on your own private tailnet, or use an equivalent authenticated private HTTPS proxy. On the Mac, `tailscale serve http://127.0.0.1:8766` keeps Serve in the foreground. Restrict tailnet access to the intended devices; never use Funnel or forward the port to the internet.
 4. On your iPhone, connect to that private network, open the HTTPS URL in Safari, and enter the token. The token is held only in the current page session.
 
+When an approved app is opened successfully, the Apps panel can report whether
+macOS still sees that bundle running. It does not capture frames, inspect window
+contents, or forward input. The History drawer lists recent app launch outcomes
+from a bounded private `~/.macagent/history.jsonl`; it never exposes the desktop
+agent’s logs or records clipboard values, tokens, chat text, or window contents.
+
 The phone can open allowlisted installed apps and preview existing UTF-8
 `.txt`, `.md`, or `.csv` files at the top level of the dedicated folder.
 Saving requires explicit approval and refuses a stale preview. It replaces the file with a private copy, so only use the dedicated folder for files whose ACLs or extended attributes you don’t need to preserve; there is no
