@@ -56,7 +56,11 @@ class PriorityRequestQueue:
     async def _drain(self):
         while self._heap:
             _, _, fut, coro = heapq.heappop(self._heap)
+            if fut.cancelled():
+                continue
             async with self._sem:
+                if fut.cancelled():
+                    continue
                 try:
                     result = await coro()
                     if not fut.done():
