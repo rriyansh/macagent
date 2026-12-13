@@ -1,0 +1,27 @@
+:root {
+  color-scheme: light;
+  --bg: #FAFAFA;
+  --bg-alt: #F0F0F0;
+  --surface: #FFFFFF;
+  --surface-2: #F5F5F5;
+  --ink: #0A0A0A;
+  --ink-2: #1A1A1A;
+  --muted: #6B6B6B;
+  --muted-2: #999999;
+  --line: #E0E0E0;
+  --line-2: #C8C8C8;
+  --danger: #B00020;
+  --success: #1F7A3F;
+  --radius: 6px;
+  --radius-sm: 4px;
+}
+
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

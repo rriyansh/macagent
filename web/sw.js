@@ -1,5 +1,5 @@
-const CACHE = 'macagent-v1';
-const SHELL = ['/', '/style.css', '/app.js', '/manifest.json', '/icon-192.png'];
+const CACHE = 'macagent-v2';
+const SHELL = ['/', '/phone/palette.css', '/style.css', '/app.js', '/manifest.json', '/icon-192.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });

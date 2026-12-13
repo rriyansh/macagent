@@ -830,9 +830,6 @@ by("open-history").addEventListener("click", () => {
   if (by("history-view").value === "tools") void loadAudit(1);
   else void refreshActivity();
 });
-by("theme").addEventListener("change", event => {
-  document.body.dataset.theme = event.target.value;
-});
 by("font-size").addEventListener("change", event => {
   document.body.dataset.font = event.target.value;
 });

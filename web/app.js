@@ -159,7 +159,7 @@
           if (!current) break;
           const label = current.textContent.replace('\u23F3 ', '');
           current.className = 'step ' + (ev.ok ? 'ok' : 'err');
-          current.innerHTML = `<summary><span style="color:${ev.ok ? 'var(--success)' : 'var(--danger)'}">${ev.ok ? '\u2713' : '\u2717'}</span> ${esc(label)}</summary><details open><pre>` + esc(ev.text) + `</pre></details>`;
+          current.innerHTML = `<summary><span style="color:${ev.ok ? 'var(--ink)' : 'var(--danger)'}">${ev.ok ? '\u2713' : '\u2717'}</span> ${esc(label)}</summary><details open><pre>` + esc(ev.text) + `</pre></details>`;
           break;
         }
         case 'token': raw += ev.text; body.innerHTML = fmt(raw); break;
@@ -169,7 +169,7 @@
           addHistory(text);
           if (ev.files && ev.files.length) {
             const row = el('div', 'files');
-            ev.files.forEach((p) => { const b = el('button', '', '\uD83D\uDCC4 ' + p.split('/').pop()); b.onclick = () => openFile(p); row.append(b); });
+            ev.files.forEach((p) => { const b = el('button', '', '' + p.split('/').pop()); b.onclick = () => openFile(p); row.append(b); });
             a.append(row);
           } break;
         }
@@ -202,14 +202,14 @@
 
   const quickChips = [
     ['\u26A1 Battery', 'What is my battery percentage?', true],
-    ['\uD83D\uDD0A Volume', 'Set volume to 50', false],
-    ['\uD83D\uDCC1 Workspace', 'List the files in my workspace.', true],
-    ['\uD83D\uDD0E Search web', 'Search the web for ', false],
-    ['\uD83D\uDCDD Summarize', 'Summarize the file ', false],
-    ['\uD83D\uDCC3 Screenshot', 'Take a screenshot.', true],
-    ['\uD83D\uDD27 Study Mode', 'start Study Mode', true],
-    ['\uD83D\uDCBC Work Mode', 'start Work Mode', true],
-    ['\uD83C\uDF04 Sleep Mode', 'start Sleep Mode', true],
+    ['Volume', 'Set volume to 50', false],
+    ['Workspace', 'List the files in my workspace.', true],
+    ['Search web', 'Search the web for ', false],
+    ['Summarize', 'Summarize the file ', false],
+    ['Screenshot', 'Take a screenshot.', true],
+    ['Study Mode', 'start Study Mode', true],
+    ['Work Mode', 'start Work Mode', true],
+    ['Sleep Mode', 'start Sleep Mode', true],
   ];
   quickChips.forEach(([label, text, auto]) => {
     const b = el('button', auto ? 'primary' : '', label);
@@ -231,7 +231,7 @@
     S.uploads.push(...files);
     fileInput.value = '';
     for (const f of files) {
-      bubble('user', `<div style="margin-bottom:8px;"><strong>\uD83D\uDCCE ${esc(f.name)}</strong> (${Math.round(f.size / 1024)} KB)</div>`);
+      bubble('user', `<div style="margin-bottom:8px;"><strong>${esc(f.name)}</strong> (${Math.round(f.size / 1024)} KB)</div>`);
       // Upload file to server
       const formData = new FormData();
       formData.append('file', f);

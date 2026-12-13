@@ -4,11 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Make Agent | MacAgent</title>
+  <meta name="theme-color" content="#FAFAFA">
+  <link rel="stylesheet" href="/phone-static/palette.css">
   <link rel="stylesheet" href="/phone-static/phone.css">
   <script src="/phone-static/phone.js" defer></script>
 </head>
-<body data-paired="false" data-theme="auto" data-font="normal">
-<div class="ambient" aria-hidden="true"></div>
+<body data-paired="false" data-font="normal">
 <main>
   <section id="pair-view" class="pair-card" aria-labelledby="pair-heading">
     <h1 id="pair-heading">MAKE AGENT</h1>
@@ -54,7 +55,7 @@
         <label class="sr-only" for="message">Message</label>
         <div class="composer-actions">
           <textarea id="message" rows="1" maxlength="4000" placeholder="Ask Make Agent…" required></textarea>
-          <button id="send" type="submit">Send</button>
+          <button id="send" type="submit" aria-label="Send"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button>
           <button type="button" id="stop" class="quiet" hidden>Stop</button>
         </div>
       </form>
@@ -103,7 +104,7 @@
   <form method="dialog" class="dialog-header"><h2 id="settings-title">Settings</h2><button class="quiet">Close</button></form>
   <label id="model-field" hidden>Local model <select id="model" aria-describedby="model-status"></select></label>
   <p id="model-status" class="hint" hidden></p>
-  <label>Theme <select id="theme"><option value="auto">System</option><option value="dark">Dark</option><option value="light">Light</option></select></label>
+
   <label>Text size <select id="font-size"><option value="normal">Default</option><option value="large">Large</option></select></label>
   <p class="hint" id="provider-label"></p>
   <details id="disconnect-confirm">

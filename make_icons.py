@@ -12,9 +12,10 @@ def png(size: int, path: str) -> None:
             d = math.hypot(x - c, y - c)
             if d < size * 0.26:
                 a = max(0.0, min(1.0, size * 0.26 - d))
-                px = (int(11 + 63 * a), int(13 + 211 * a), int(16 + 117 * a))
+                value = int(10 + 245 * a)
+                px = (value, value, value)
             else:
-                px = (11, 13, 16)
+                px = (10, 10, 10)
             row += bytes(px)
         rows.append(bytes(row))
     raw = b"".join(rows)
