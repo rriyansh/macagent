@@ -86,3 +86,41 @@ def test_renewal_during_capture_drops_frame_from_previous_approval(monkeypatch, 
     assert result.status_code == 200
     assert "event: paused" in result.text
     assert "event: frame" not in result.text
+
+
+def test_native_catalog_can_list_55_apps_without_granting_access(monkeypatch, tmp_path):
+    import plistlib
+
+    from app import phone_app_catalog
+
+    client, _ = client_for(monkeypatch, tmp_path)
+    monkeypatch.setenv("NATIVE_ENABLED", "true")
+    monkeypatch.setenv("NATIVE_APPS_ALLOW", "com.apple.finder")
+    monkeypatch.setenv("PHONE_APPS", "com.apple.finder")
+    root = tmp_path / "Applications"
+    for index in range(55):
+        contents = root / f"Fixture{index}.app" / "Contents"
+        contents.mkdir(parents=True)
+        bundle = "com.apple.finder" if index == 0 else f"org.fixture.app{index}"
+        (contents / "Info.plist").write_bytes(plistlib.dumps({
+            "CFBundleIdentifier": bundle, "CFBundleDisplayName": f"Fixture {index}"}))
+    listed, truncated = phone_app_catalog.scan_app_roots((root,))
+    assert len(listed) == 55 and not truncated
+    observed = []
+
+    def fixture_catalog(*, refresh=False):
+        observed.append(refresh)
+        return listed, truncated, False
+
+    monkeypatch.setattr(phone, "local_app_catalog", fixture_catalog)
+    monkeypatch.setattr(native, "get_backend", MockBackend)
+    assert client.get("/api/native/apps", headers=AUTH).status_code == 403
+    monkeypatch.setattr(phone, "_native_tailscale", lambda request: True)
+    result = client.get("/api/native/apps", headers=AUTH)
+    assert result.status_code == 200
+    rows = result.json()["apps"]
+    assert len(rows) == 55
+    assert sum(row["native_eligible"] for row in rows) == 1
+    assert all("path" not in row for row in rows)
+    assert client.post("/api/native/apps/refresh", headers=AUTH).status_code == 200
+    assert observed == [False, True]

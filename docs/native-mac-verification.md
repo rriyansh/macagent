@@ -75,3 +75,10 @@ confirm that Apple framework calls or Tailscale work on a physical device.
    as evidence.
 
 If any real-Mac test fails, keep `NATIVE_ENABLED=false`.
+
+Optional catalog check: the paired private companion exposes read-only
+`GET /api/native/apps` and `POST /api/native/apps/refresh`. They reuse the
+bounded Mac app catalog and its existing in-memory refresh window. The
+response omits local paths. `native_eligible` only marks the intersection
+of the two existing allowlists; it does not grant access or approve a
+window. Spotlight hits outside the trusted app roots are not included.

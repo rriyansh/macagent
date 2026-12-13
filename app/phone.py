@@ -794,6 +794,33 @@ def _native_error(error: native.NativeError) -> HTTPException:
     return HTTPException(status, detail)
 
 
+def _native_catalog(request: Request, refresh: bool = False) -> dict:
+    if not native.enabled():
+        raise _native_error(native.NativeError("native_disabled"))
+    if not _native_tailscale(request):
+        raise HTTPException(403, "Tailscale pairing required")
+    try:
+        native.get_backend()
+    except native.NativeError as exc:
+        raise _native_error(exc) from None
+    catalogue = _catalog(refresh=refresh)
+    # Discovery does not grant launch, Accessibility, or capture permission,
+    # and this phone response never contains local filesystem paths.
+    for entry in catalogue["apps"]:
+        entry["native_eligible"] = entry["launchable"] and _allows_native(entry["bundle"])
+    return catalogue
+
+
+@app.get("/api/native/apps", dependencies=[Depends(_pair)])
+def native_apps(request: Request):
+    return _native_catalog(request)
+
+
+@app.post("/api/native/apps/refresh", dependencies=[Depends(_pair)])
+def native_apps_refresh(request: Request):
+    return _native_catalog(request, refresh=True)
+
+
 NATIVE_STREAM_SLOT = asyncio.Semaphore(1)
 
 
