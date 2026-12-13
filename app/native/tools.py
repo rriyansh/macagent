@@ -24,6 +24,11 @@ async def _run(method: str, args: dict, run_id: str | None = None) -> str:
     try:
         app = allowed_bundle(args["app"])
         backend = get_backend()
+        if method in {"ax_click", "ax_type", "ax_menu", "app_open", "app_quit"}:
+            try:
+                await asyncio.to_thread(audit.check_writable)
+            except (ValueError, OSError):
+                raise NativeError("native_audit_unavailable") from None
         argv = {"ax_click": (args.get("ref"),), "ax_type": (args.get("ref"), args.get("text")),
                 "ax_menu": ([args.get("menu")],)}.get(method, ())
         if method == "capture_window":
@@ -44,7 +49,10 @@ async def _run(method: str, args: dict, run_id: str | None = None) -> str:
                                     "ax" if method.startswith("ax_") else "os-api",
                                     native_app=app, native_backend=backend.name if backend else None)
         except (ValueError, OSError):
-            pass
+            if ok and method in {"ax_click", "ax_type", "ax_menu", "app_open", "app_quit"}:
+                # The OS may already have applied the action. Never retry it
+                # automatically or present an unaudited action as a success.
+                raise NativeError("native_action_may_have_completed_audit_write_failed") from None
 
 
 def _tool(name: str, method: str, description: str, kwargs: dict | None = None,
