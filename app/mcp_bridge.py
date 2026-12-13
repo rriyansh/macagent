@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 import json
+import hashlib
+import hmac
 import os
 import asyncio
 import httpx
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
-from .config import ROOT, settings
+from .config import ROOT
 
 MCP_CONFIG_PATH = ROOT / "mcp-config.json"
 ENABLE_MCP = os.getenv("ENABLE_MCP", "false").lower() in {"1", "true", "yes"}
@@ -65,22 +68,66 @@ class _HttpMcpClient:
     """HTTP streamable-http MCP client for macos-mcp integration."""
 
     def __init__(self, name: str, url: str):
+        endpoint = urlsplit(url)
+        # A numeric address avoids even a local DNS lookup. Never follow redirects
+        # or honor environment proxies for this privileged transport.
+        if (
+            endpoint.scheme != "http" or endpoint.hostname != "127.0.0.1"
+            or endpoint.port is None or endpoint.netloc != f"127.0.0.1:{endpoint.port}"
+            or endpoint.query or endpoint.fragment
+        ):
+            raise ValueError("HTTP MCP requires a literal 127.0.0.1 URL with a port")
         self.name = name
         self.url = url
         self._client: httpx.AsyncClient | None = None
         self._initialized = False
         self._tools: list[dict[str, Any]] = []
+        self._session_id: str | None = None
+        self._session_token_hash: bytes | None = None
 
     async def _ensure_client(self) -> httpx.AsyncClient:
         if self._client is None:
-            self._client = httpx.AsyncClient(base_url=self.url, timeout=httpx.Timeout(10.0, read=60.0))
+            self._client = httpx.AsyncClient(
+                timeout=httpx.Timeout(10.0, read=60.0), trust_env=False,
+                follow_redirects=False,
+            )
         return self._client
+
+    async def _post(self, request: dict[str, Any]) -> httpx.Response:
+        # This is a dedicated upstream credential, never the app or phone bearer.
+        token = os.getenv("MCP_HTTP_BEARER_TOKEN", "")
+        if not token or not token.isascii() or any(not 33 <= ord(c) <= 126 for c in token):
+            raise ValueError("Set MCP_HTTP_BEARER_TOKEN for HTTP MCP")
+        digest = hashlib.sha256(token.encode()).digest()
+        headers = {"Authorization": f"Bearer {token}", "Accept": "application/json, text/event-stream"}
+        origin = os.getenv("MCP_HTTP_ORIGIN", "").strip()
+        allowed = {entry.strip() for entry in os.getenv("ALLOWED_ORIGINS", "").split(",") if entry.strip()}
+        if origin:
+            parsed = urlsplit(origin)
+            if (origin not in allowed or parsed.scheme not in {"http", "https"}
+                or not parsed.hostname or parsed.username is not None
+                or parsed.path or parsed.query or parsed.fragment):
+                raise ValueError("MCP_HTTP_ORIGIN must be an exact origin in ALLOWED_ORIGINS")
+            headers["Origin"] = origin
+        if self._session_id is not None:
+            if self._session_token_hash is None or not hmac.compare_digest(self._session_token_hash, digest):
+                raise ValueError("MCP bearer changed; restart to establish a new session")
+            headers["Mcp-Session-Id"] = self._session_id
+        client = await self._ensure_client()
+        response = await client.post(self.url, json=request, headers=headers)
+        response.raise_for_status()
+        if request.get("method") == "initialize":
+            session = response.headers.get("Mcp-Session-Id")
+            if session is not None:
+                if not 0 < len(session) <= 256 or any(not 33 <= ord(c) <= 126 for c in session):
+                    raise ValueError("Invalid session ID from MCP server")
+                self._session_id, self._session_token_hash = session, digest
+        return response
 
     async def initialize(self) -> None:
         """Initialize MCP session via HTTP."""
         if self._initialized:
             return
-        client = await self._ensure_client()
         init_req = {
             "jsonrpc": "2.0",
             "id": 1,
@@ -92,7 +139,7 @@ class _HttpMcpClient:
             },
         }
         try:
-            resp = await client.post("/", json=init_req)
+            resp = await self._post(init_req)
             resp.raise_for_status()
             data = resp.json()
             if "error" in data:
@@ -103,7 +150,7 @@ class _HttpMcpClient:
         # List tools
         list_req = {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}
         try:
-            resp = await client.post("/", json=list_req)
+            resp = await self._post(list_req)
             resp.raise_for_status()
             data = resp.json()
         except Exception as exc:
@@ -123,7 +170,6 @@ class _HttpMcpClient:
 
     async def call_tool(self, tool_name: str, arguments: dict[str, Any]) -> str:
         """Call an MCP tool via HTTP."""
-        client = await self._ensure_client()
         req = {
             "jsonrpc": "2.0",
             "id": 3,
@@ -131,11 +177,11 @@ class _HttpMcpClient:
             "params": {"name": tool_name, "arguments": arguments},
         }
         try:
-            resp = await client.post("/", json=req)
+            resp = await self._post(req)
             resp.raise_for_status()
             data = resp.json()
-        except Exception as exc:
-            return f"ERROR: MCP HTTP call failed: {exc}"
+        except Exception:
+            return "ERROR: MCP HTTP call failed; check local MCP configuration"
         if "error" in data:
             return f"ERROR: MCP tool call failed: {data['error']}"
         result = data.get("result", {})
@@ -156,7 +202,11 @@ async def _start_http_server(name: str, cfg: dict[str, Any]) -> _HttpMcpClient:
     if not url:
         raise Exception("HTTP MCP server requires 'url' in config")
     client = _HttpMcpClient(name, url)
-    await client.initialize()
+    try:
+        await client.initialize()
+    except BaseException:
+        await client.close()
+        raise
     return client
 
 

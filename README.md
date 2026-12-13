@@ -220,3 +220,16 @@ python3 -m compileall -q app tests make_icons.py
 ```
 
 GitHub Actions checks source syntax, configuration, and local-only unit tests with mock model responses on Linux. Phone access, native macOS permissions, and real inference require a Mac and are not covered by that check. See [architecture notes](docs/ARCHITECTURE.md) for implementation details.
+
+### Optional local HTTP MCP transport
+
+MacAgent is an MCP **client**. It does not start or expose a server on port
+8001. For an independently installed HTTP MCP server, bind it to
+`127.0.0.1` and configure server-side Host/Origin validation and bearer
+authorization. Use the same dedicated credential in `MCP_HTTP_BEARER_TOKEN`
+in your local gitignored `.env`. Do not reuse either MacAgent login token.
+MacAgent only connects to literal IPv4 loopback and does not follow redirects
+or use HTTP proxy environment variables. If your server requires an Origin,
+set `MCP_HTTP_ORIGIN` and add its exact value to the comma-separated
+`ALLOWED_ORIGINS`. The client will not replay a negotiated session with a
+different bearer. Restart the app when rotating the MCP credential.
