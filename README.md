@@ -70,6 +70,42 @@ desktop setup above is needed for this quickstart.
 
 The desktop agent is loopback-only. Do not publish its port or proxy it through Tailscale or another remote service.
 
+## Choose an Ollama model for the Mac
+
+With Ollama running, this command reads the Mac's memory and prints a suggested
+Qwen3 tag and the next commands. It does not download or start a model.
+
+```bash
+python3 scripts/ollama_model.py
+# Optional dry run for a 16 GiB Mac, without making a network request
+python3 scripts/ollama_model.py --ram-gib 16 --tag-only
+```
+
+The [Ollama Qwen3 catalog](https://ollama.com/library/qwen3) lists the tags.
+These suggestions leave room for macOS and other applications, but actual
+memory use depends on context length and system load.
+
+| Installed RAM | Suggested tag |
+| --- | --- |
+| Below 8 GiB | `qwen3:1.7b` (best effort) |
+| 8–15 GiB | `qwen3:4b` |
+| 16–31 GiB | `qwen3:8b` |
+| 32 GiB and up | `qwen3:14b` |
+
+If you want to download the suggested model, run this yourself. It may download
+several gigabytes; inspect the recommendation first.
+
+```bash
+model="$(python3 scripts/ollama_model.py --tag-only)" &&
+  ollama pull "$model" &&
+  python3 scripts/ollama_model.py --check --model "$model"
+```
+
+To use it on the desktop, set `OLLAMA_MODEL` to that exact tag in `.env` and
+restart `./run.sh`. The check only reads Ollama's local metadata. It confirms the
+tag advertises tool calling, not that any action ran or that all calls work.
+The phone companion remains text-only even when you choose the same model.
+
 ## iPhone companion (private HTTPS)
 
 1. On the Mac, create a dedicated folder, such as `mkdir -p ~/MacAgentPhone`. Put only text files you want to edit from the phone there.
