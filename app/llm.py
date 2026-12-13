@@ -54,7 +54,7 @@ def classify_intent(message: str) -> str:
 class OllamaClient:
     def __init__(self) -> None:
         self._http = httpx.AsyncClient(
-            base_url=settings.ollama_base_url, timeout=httpx.Timeout(10.0, read=300.0)
+            base_url=settings.ollama_base_url, timeout=httpx.Timeout(10.0, read=300.0), trust_env=False
         )
         self._native = True
 
