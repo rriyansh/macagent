@@ -124,6 +124,16 @@ contents, or forward input. The History drawer lists recent app launch outcomes
 from a bounded private `~/.macagent/history.jsonl`; it never exposes the desktop
 agent’s logs or records clipboard values, tokens, chat text, or window contents.
 
+Quick actions are fixed macOS scripts, not phone-supplied commands. They require
+the app to be running and approved through `PHONE_APPS`, with any required
+macOS Automation/Accessibility permissions granted locally. Menu labels may
+vary between versions and languages; actions fail rather than guessing.
+
+History → Tool Calls pages through private `~/.macagent/audit.jsonl` metadata
+for actual desktop tool invocations and phone app actions. It stores a salted
+SHA-256 digest, outcome, duration, and source, never raw arguments or results.
+The old desktop audit file is not migrated or exposed by this view.
+
 The phone can open allowlisted installed apps and preview existing UTF-8
 `.txt`, `.md`, or `.csv` files at the top level of the dedicated folder.
 Saving requires explicit approval and refuses a stale preview. It replaces the file with a private copy, so only use the dedicated folder for files whose ACLs or extended attributes you don’t need to preserve; there is no

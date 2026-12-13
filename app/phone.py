@@ -194,6 +194,15 @@ async def phone_action(body: AppAction):
             raise HTTPException(503, "Audit write failed. Check the Mac before retrying.") from error
 
 
+@app.get("/api/phone/audit", dependencies=[Depends(_pair)])
+def phone_audit_history(page: int = Query(default=1, ge=1, le=10_000)):
+    try:
+        rows, more = audit.page(page)
+    except OSError as error:
+        raise HTTPException(503, "Private audit history is unavailable.") from error
+    return {"events": rows, "page": page, "has_more": more}
+
+
 @app.get("/api/phone/activity", dependencies=[Depends(_pair)])
 def phone_launch_history():
     try:
@@ -243,10 +252,16 @@ async def phone_open(body: AppOpen):
         result = "opened"
         return {"ok": True}
     finally:
+        duration = (time.monotonic() - started) * 1000
         try:
-            await asyncio.to_thread(phone_activity.log_launch, body.bundle, result, (time.monotonic() - started) * 1000)
+            await asyncio.to_thread(phone_activity.log_launch, body.bundle, result, duration)
         except OSError:
             # A non-writable audit file must not leak its path or the request.
+            pass
+        try:
+            await asyncio.to_thread(audit.record, "app_open", {"bundle": body.bundle}, "low",
+                                    result == "opened", duration, "phone")
+        except OSError:
             pass
 
 

@@ -13,7 +13,8 @@ from typing import Any, AsyncIterator
 from .config import settings
 from .llm import OllamaError, ollama
 from .mcp_bridge import mcp_bridge
-from .safety import ToolError, audit_log, queue_confirmation
+from .safety import ToolError, queue_confirmation
+from . import audit
 from .tools import TOOLS
 from .tools.base import Tool
 
@@ -251,15 +252,29 @@ def _native_call(raw: Any) -> ToolCall | None:
     return ToolCall(fn["name"], args, call_id) if isinstance(args, dict) else None
 
 
-async def _execute(tool: Tool, args: dict[str, Any]) -> str:
+async def _record_tool(name: str, args: dict, risk: str, result: str, started: float) -> None:
     try:
-        return await asyncio.wait_for(tool.run(args), settings.tool_timeout)
+        await asyncio.to_thread(audit.record, name, args, risk,
+                                not result.startswith(("ERROR", "CONFIRMATION_REQUIRED:")),
+                                (time.monotonic() - started) * 1000, "desktop")
+    except (ValueError, OSError):
+        pass
+
+
+async def _execute(tool: Tool, args: dict[str, Any]) -> str:
+    started = time.monotonic()
+    result = "ERROR: tool was cancelled"
+    try:
+        result = await asyncio.wait_for(tool.run(args), settings.tool_timeout)
     except ToolError as exc:
-        return f"ERROR: {exc}"
+        result = f"ERROR: {exc}"
     except asyncio.TimeoutError:
-        return f"ERROR: tool timed out after {settings.tool_timeout}s"
+        result = f"ERROR: tool timed out after {settings.tool_timeout}s"
     except Exception as exc:
-        return f"ERROR: {type(exc).__name__}: {exc}"
+        result = f"ERROR: {type(exc).__name__}: {exc}"
+    finally:
+        await _record_tool(tool.name, args, tool.risk_level, result, started)
+    return result
 
 
 async def _execute_parallel(tool_calls: list[ToolCall], tools_map: dict[str, Tool]) -> list[tuple[str, str, str, dict[str, Any]]]:
@@ -267,7 +282,12 @@ async def _execute_parallel(tool_calls: list[ToolCall], tools_map: dict[str, Too
     async def run_one(call: ToolCall) -> tuple[str, str, str, dict[str, Any]]:
         # MCP tool calls route to mcp_bridge
         if call.name.startswith("mcp_"):
-            obs = await mcp_bridge.call_tool(call.name, call.arguments)
+            started = time.monotonic()
+            obs = "ERROR: MCP call did not complete"
+            try:
+                obs = await mcp_bridge.call_tool(call.name, call.arguments)
+            finally:
+                await _record_tool("mcp_tool", {"requested_tool": call.name, "arguments": call.arguments}, "unknown", obs, started)
             return call.call_id or call.name, call.name, obs, call.arguments
         tool = tools_map.get(call.name)
         if tool is None:
@@ -371,12 +391,6 @@ class Agent:
                     yield {"type": "result", "name": name, "ok": not obs.startswith("ERROR"), "text": obs[:300]}
                     # Tool result message with matching call_id for Ollama
                     messages.append({"role": "tool", "tool_call_id": call_id, "tool_name": name, "content": obs})
-                    # Audit log
-                    try:
-                        risk = tool.risk_level if tool else "low"
-                        audit_log(name, args or {}, risk, None, obs, 0)
-                    except Exception:
-                        pass
 
             else:
                 final = f"I hit the step limit. Last result:\n{last_obs[:600]}"

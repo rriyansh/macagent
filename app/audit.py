@@ -66,3 +66,37 @@ def record(tool: str, args: dict, risk: str, ok: bool, duration_ms: float, sourc
             raise OSError("Incomplete audit write")
     finally:
         os.close(fd)
+
+
+def page(number: int, size: int = 50) -> tuple[list[dict], bool]:
+    """Return newest first, projecting each row onto the public safe schema."""
+    try:
+        fd = _open(os.O_RDONLY)
+    except FileNotFoundError:
+        return [], False
+    offset = (number - 1) * size
+    selected = []
+    seen = 0
+    with os.fdopen(fd, "rb") as stream:
+        chunks = stream.read(_MAX_BYTES + 2048).splitlines()
+    for raw in reversed(chunks):
+        if not (0 < len(raw) <= 1024):
+            continue
+        try:
+            row = json.loads(raw)
+            ts = datetime.fromisoformat(row["ts"])
+            tool, digest, risk, source = (row[key] for key in ("tool", "args_hash", "risk_level", "source"))
+            duration, ok = row["duration_ms"], row["result_ok"]
+            if not (_TOOL.fullmatch(tool) and re.fullmatch(r"[a-f0-9]{64}", digest)
+                    and risk in _RISKS and source in _SOURCES and type(ok) is bool
+                    and type(duration) in (float, int) and 0 <= duration < 3_600_000):
+                continue
+        except (ValueError, TypeError, KeyError, OverflowError):
+            continue
+        if seen >= offset:
+            selected.append({"ts": ts.isoformat(), "tool": tool, "args_hash": digest, "risk_level": risk,
+                             "result_ok": ok, "duration_ms": duration, "source": source})
+            if len(selected) > size:
+                return selected[:size], True
+        seen += 1
+    return selected, False

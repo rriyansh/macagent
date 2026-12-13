@@ -4,7 +4,7 @@ let token = "", stream = null, provider = "", apps = [], paired = false;
 let conversations = [], active = null;
 let appCatalog = null, catalogGeneration = 0;
 let activeBundle = "", appTimer = null, appPollVersion = 0;
-let activity = [], activityVersion = 0;
+let activity = [], activityVersion = 0, auditPage = 1, auditVersion = 0;
 const status = text => { by(paired ? "status" : "pair-status").textContent = text; };
 const log = by("messages");
 const controls = document.querySelectorAll("[data-panel]");
@@ -276,6 +276,8 @@ function disconnect() {
   conversations = [];
   activity = [];
   ++activityVersion;
+  ++auditVersion;
+  auditPage = 1;
   by("activity-list").replaceChildren();
   by("activity-filter").value = "";
   active = null;
@@ -311,7 +313,8 @@ by("open-history").addEventListener("click", () => {
   renderConversations();
   by("history-drawer").showModal();
   renderActivity();
-  void refreshActivity();
+  if (by("history-view").value === "tools") void loadAudit(1);
+  else void refreshActivity();
 });
 by("theme").addEventListener("change", event => {
   document.body.dataset.theme = event.target.value;
@@ -451,7 +454,7 @@ async function refreshActivity() {
     const result = await (await api("activity")).json();
     if (version !== activityVersion) return;
     activity = Array.isArray(result.events) ? result.events : [];
-    by("activity-status").textContent = "";
+    if (by("history-view").value !== "tools") by("activity-status").textContent = "";
     renderActivity();
   } catch {
     if (version !== activityVersion) return;
@@ -464,6 +467,9 @@ function renderActivity() {
   const showChats = view === "all" || view === "chats";
   for (const id of ["chat-history-hint", "new-chat", "conversations"]) by(id).hidden = !showChats;
   by("activity-section").hidden = view === "chats";
+  by("audit-pages").hidden = view !== "tools";
+  by("activity-filter").closest("label").hidden = view === "tools";
+  if (view === "tools") return;
   const query = by("activity-filter").value.trim().toLowerCase();
   const shown = activity.filter(item => ((item.args?.bundle || "").toLowerCase().includes(query))
     && (view !== "errors" || item.result !== "opened"));
@@ -486,7 +492,45 @@ function renderActivity() {
     list.append(item);
   }
 }
-by("history-view").addEventListener("change", renderActivity);
+async function loadAudit(page) {
+  const version = ++auditVersion;
+  const list = by("activity-list");
+  list.replaceChildren();
+  by("activity-status").textContent = "Loading tool calls…";
+  by("audit-prev").disabled = by("audit-next").disabled = true;
+  try {
+    const result = await (await api("audit?page=" + page)).json();
+    if (version !== auditVersion || by("history-view").value !== "tools") return;
+    auditPage = result.page;
+    by("audit-page").textContent = "Page " + auditPage;
+    by("audit-prev").disabled = auditPage <= 1;
+    by("audit-next").disabled = !result.has_more;
+    by("activity-status").textContent = result.events.length ? "" : "No tool calls on this page.";
+    for (const entry of result.events) {
+      const li = document.createElement("li");
+      const details = document.createElement("details");
+      const heading = document.createElement("summary");
+      heading.textContent = entry.tool + " · " + (entry.result_ok ? "OK" : "Failed");
+      const info = document.createElement("p");
+      info.textContent = [entry.source, entry.risk_level, entry.duration_ms + " ms",
+        new Date(entry.ts).toLocaleString(), "Args SHA-256: " + entry.args_hash].join(" · ");
+      details.append(heading, info);
+      li.append(details);
+      list.append(li);
+    }
+  } catch {
+    if (version === auditVersion) by("activity-status").textContent = "Tool-call history unavailable.";
+  }
+}
+
+by("history-view").addEventListener("change", () => {
+  ++auditVersion;
+  renderActivity();
+  if (by("history-view").value === "tools") void loadAudit(1);
+  else void refreshActivity();
+});
+by("audit-prev").addEventListener("click", () => void loadAudit(auditPage - 1));
+by("audit-next").addEventListener("click", () => void loadAudit(auditPage + 1));
 by("activity-filter").addEventListener("input", renderActivity);
 
 function renderConversations() {
