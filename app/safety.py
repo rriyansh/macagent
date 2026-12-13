@@ -5,6 +5,7 @@ import json
 import os
 import secrets
 import shutil
+import stat
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -168,9 +169,25 @@ async def resolve_confirmation(pid: str, approve: bool) -> str:
         return f"Failed: {type(exc).__name__}: {exc}"
 
 
-def delete_target(p: Path) -> str:
+def deletion_identity(p: Path) -> tuple[int, ...]:
+    if resolve_safe(str(p), write=True) != p:
+        raise ToolError("delete target changed; review it again")
+    try:
+        st = p.lstat()
+    except OSError:
+        raise ToolError("delete target changed; review it again") from None
+    if not (stat.S_ISREG(st.st_mode) or stat.S_ISDIR(st.st_mode)):
+        raise ToolError("only ordinary files and folders can be deleted")
+    return st.st_dev, st.st_ino, st.st_mode, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+
+
+def delete_target(p: Path, expected: tuple[int, ...] | None = None) -> str:
+    if expected is not None and deletion_identity(p) != expected:
+        raise ToolError("delete target changed; review it again")
     if backup_file(p) is None:
         raise ToolError("backup failed; nothing was deleted")
+    if expected is not None and deletion_identity(p) != expected:
+        raise ToolError("delete target changed; review it again")
     if p.is_dir() and not p.is_symlink():
         shutil.rmtree(p)
     else:

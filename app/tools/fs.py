@@ -9,7 +9,7 @@ from typing import Any
 
 from ..config import settings
 from ..llm import ollama
-from ..safety import ToolError, delete_target, queue_confirmation, rel, resolve_safe
+from ..safety import ToolError, delete_target, deletion_identity, queue_confirmation, rel, resolve_safe
 from .base import Tool, prop
 
 SKIP_DIRS = {"node_modules", "__pycache__", ".git", ".venv"}
@@ -212,7 +212,8 @@ async def delete_path(a: Args) -> str:
         raise ToolError("cannot delete the workspace root")
     if not p.exists():
         raise ToolError(f"not found: {rel(p)}")
-    return queue_confirmation(f"Delete {rel(p)}", lambda: delete_target(p))
+    identity = deletion_identity(p)
+    return queue_confirmation(f"Delete {rel(p)}", lambda: delete_target(p, identity))
 
 
 TOOLS = [
