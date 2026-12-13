@@ -18,3 +18,34 @@ def test_capture_gives_two_distinct_sse_frames(mock_native):
         assert len(jpeg) >= 2 and len(set(jpeg)) >= 2
         assert all(frame.startswith(b"\xff\xd8") and frame.endswith(b"\xff\xd9") for frame in jpeg)
     asyncio.run(run())
+
+
+def test_stream_slot_released_when_response_cannot_start(monkeypatch):
+    from app import phone
+
+    async def run():
+        gate = asyncio.Semaphore(1)
+        await gate.acquire()
+        monkeypatch.setattr(phone, "NATIVE_STREAM_SLOT", gate)
+        body_started = False
+
+        async def producer():
+            nonlocal body_started
+            body_started = True
+            yield "irrelevant"
+
+        async def receive():
+            await asyncio.Event().wait()
+
+        async def send(message):
+            raise OSError("fixture send failure")
+
+        response = phone._NativeStreamingResponse(producer())
+        try:
+            await response({"type":"http", "asgi":{"spec_version":"2.4"}}, receive, send)
+        except Exception:
+            pass
+        assert not body_started
+        assert not gate.locked()
+
+    asyncio.run(run())

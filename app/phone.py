@@ -797,6 +797,16 @@ def _native_error(error: native.NativeError) -> HTTPException:
 NATIVE_STREAM_SLOT = asyncio.Semaphore(1)
 
 
+class _NativeStreamingResponse(StreamingResponse):
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            # Also releases if the ASGI server rejects response.start before
+            # the producer iterator is entered.
+            NATIVE_STREAM_SLOT.release()
+
+
 @app.get("/api/native/stream", dependencies=[Depends(_pair)])
 async def native_window_stream(request: Request, app: str = Query(min_length=1, max_length=80)):
     if not native.enabled():
@@ -838,10 +848,8 @@ async def native_window_stream(request: Request, app: str = Query(min_length=1, 
                 except (OSError, native.NativeError):
                     pass
             yield native_stream.event("paused", {"reason": exc.code})
-        finally:
-            NATIVE_STREAM_SLOT.release()
 
-    return StreamingResponse(events(), media_type="text/event-stream",
+    return _NativeStreamingResponse(events(), media_type="text/event-stream",
                              headers={"X-Accel-Buffering": "no"})
 
 
