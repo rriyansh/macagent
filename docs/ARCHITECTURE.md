@@ -1,32 +1,20 @@
 # Architecture & Engineering Decisions
 
-## Topology
+## Two separate services
 
 ```
- iPhone (Safari PWA, Home Screen)
-        |  HTTPS, WireGuard-encrypted (Tailscale)
-        v
- [Tailscale node on MacBook]  `tailscale serve` -> https://<mac>.<tailnet>.ts.net
-        |  loopback only
-        v
- FastAPI (127.0.0.1:8765)  -- bearer token, lockout, CSP
-   |-- /api/chat (SSE)  -->  Agent (ReAct loop, 1 task at a time)
-   |                           |-- dual-mode parser (native tools + JSON fallback)
-   |                           |-- rolling memory + context pruning
-   |                           `-- Ollama http://localhost:11434 (llama3.2:3b, CPU)
-   |-- /api/command      -->  Shortcuts/Siri compatible command endpoint (non-streaming)
-   |-- /api/confirm      -->  approval queue (deletes)
-   `-- /api/file         -->  sandboxed download/preview
-                                  Tools
-                                  |-- fs: workspace-write, read-roots-read, CSV support, folder summary
-                                  |-- shell: zsh, blocklist, timeout, nice
-                                  |-- browser: Playwright -> Brave (dedicated persistent profile)
-                                  `-- macapps: list/list_json/launch/focus/quit/running/info/type/hotkey/menu/windows/screenshot/open_url/applescript
-                                                 over ALL installed .app bundles via osascript/System Events/
-                                                 open -a (system-critical processes are protected)
-   caffeinate -ims wraps the server; Ollama keeps one model resident for 10 min.
-   ./run.sh test starts uvicorn, polls /api/health until ready, runs e2e, then shuts the server down.
+Desktop browser (same Mac) -> 127.0.0.1:8765 -> app.main -> local agent and tools
+iPhone -> private HTTPS proxy -> 127.0.0.1:8766 -> app.phone
+                                                   |-- authenticated exact app ID -> /usr/bin/open -b
+                                                   |-- scoped text file -> preview -> approve -> replace
+                                                   `-- chat SSE -> Ollama OR opt-in NVIDIA
 ```
+
+Never publish the desktop service. The private proxy forwards only the phone
+port. The companion has a separate bearer token, no shared agent session
+and no general command endpoint. Its chat provider receives only chat
+messages, never the file editor's content, pairing token, or tool results.
+Actual Mac app launches depend on macOS and an active user session.
 
 ## Model and Ollama parameters (2019 Intel i7, CPU/AVX2 only)
 
