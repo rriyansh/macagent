@@ -242,3 +242,11 @@ cannot guarantee that both models will fit or stay resident. Flash
 Attention is the Ollama service setting `OLLAMA_FLASH_ATTENTION=1`, not a
 chat option. `checks.model_warm_ms` reports the fast-model probe, not
 user-perceived first-token latency after idle.
+
+Use `mcpServers` in `mcp-config.json` for multiple owner-configured local
+servers. The legacy `servers` key still works. A server's optional
+`"tools": ["exact_tool_name"]` filters both advertising and execution;
+an empty list exposes none, while omitting it preserves existing tool
+exposure. Only run trusted local server commands. Stdio children receive
+a minimal environment plus their explicit `env` configuration, not
+MacAgent's login credentials.

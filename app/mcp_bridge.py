@@ -3,6 +3,9 @@ from __future__ import annotations
 import json
 import hashlib
 import hmac
+import logging
+import re
+from contextlib import suppress
 import os
 import asyncio
 import httpx
@@ -18,6 +21,12 @@ ENABLE_MCP = os.getenv("ENABLE_MCP", "false").lower() in {"1", "true", "yes"}
 _mcp_servers: dict[str, Any] = {}
 _mcp_tools: list[dict[str, Any]] = []
 _mcp_initialized = False
+_init_lock = asyncio.Lock()
+_routes: dict[str, tuple[str, str]] = {}
+_LOG = logging.getLogger(__name__)
+_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
+_SAFE_ENV = {"PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "TMP", "TEMP", "LANG", "LC_ALL", "SYSTEMROOT"}
+
 
 
 def _load_config() -> dict[str, Any]:
@@ -35,14 +44,15 @@ def _load_config() -> dict[str, Any]:
 async def _start_stdio_server(name: str, cfg: dict[str, Any]) -> tuple[Any, asyncio.streams.StreamReader, asyncio.streams.StreamWriter]:
     """Start an MCP server subprocess via stdio."""
     cmd = cfg.get("command", "")
-    args = cfg.get("args", [])
-    env = dict(os.environ)
+    args = [os.path.expanduser(arg) if arg.startswith("~/") else arg for arg in cfg.get("args", [])]
+    env = {key: value for key, value in os.environ.items() if key in _SAFE_ENV}
     env.update(cfg.get("env", {}))
     proc = await asyncio.create_subprocess_exec(
         cmd, *args,
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL,
+        limit=256 * 1024,
         env=env,
     )
     return proc, proc.stdout, proc.stdin
@@ -53,13 +63,13 @@ async def _stdio_request(writer: asyncio.streams.StreamWriter, reader: asyncio.s
     line = json.dumps(request) + "\n"
     writer.write(line.encode())
     await writer.drain()
-    resp_line = await reader.readline()
-    if not resp_line:
-        return {"error": "no response from MCP server"}
-    try:
-        return json.loads(resp_line.decode())
-    except json.JSONDecodeError:
-        return {"error": f"invalid JSON response: {resp_line.decode()[:200]}"}
+    if "id" not in request:
+        return {}
+    while resp_line := await reader.readline():
+        response = json.loads(resp_line)
+        if isinstance(response, dict) and response.get("id") == request["id"]:
+            return response
+    raise ConnectionError("No response from MCP subprocess")
 
 
 # --- HTTP streamable transport (macos-mcp) ---
@@ -147,6 +157,7 @@ class _HttpMcpClient:
         except Exception as exc:
             raise Exception(f"MCP HTTP init failed: {exc}")
 
+        await self._post({"jsonrpc": "2.0", "method": "notifications/initialized"})
         # List tools
         list_req = {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}
         try:
@@ -156,16 +167,9 @@ class _HttpMcpClient:
         except Exception as exc:
             raise Exception(f"MCP HTTP tools/list failed: {exc}")
 
-        if "result" in data and "tools" in data["result"]:
-            for t in data["result"]["tools"]:
-                self._tools.append({
-                    "type": "function",
-                    "function": {
-                        "name": f"mcp_{self.name}_{t['name']}",
-                        "description": t.get("description", f"MCP tool from {self.name} server"),
-                        "parameters": t.get("inputSchema", {"type": "object", "properties": {}}),
-                    },
-                })
+        self._tools = data.get("result", {}).get("tools")
+        if not isinstance(self._tools, list):
+            raise ValueError("MCP tools/list returned no list")
         self._initialized = True
 
     async def call_tool(self, tool_name: str, arguments: dict[str, Any]) -> str:
@@ -182,8 +186,8 @@ class _HttpMcpClient:
             data = resp.json()
         except Exception:
             return "ERROR: MCP HTTP call failed; check local MCP configuration"
-        if "error" in data:
-            return f"ERROR: MCP tool call failed: {data['error']}"
+        if "error" in data or data.get("result", {}).get("isError") is True:
+            return "ERROR: MCP tool reported failure"
         result = data.get("result", {})
         return json.dumps(result) if result else "MCP tool executed successfully"
 
@@ -210,126 +214,160 @@ async def _start_http_server(name: str, cfg: dict[str, Any]) -> _HttpMcpClient:
     return client
 
 
-async def _http_request(client: _HttpMcpClient, request: dict[str, Any]) -> dict[str, Any]:
-    """Send a JSON-RPC request via HTTP MCP client."""
-    # This is handled within _HttpMcpClient methods directly
-    raise NotImplementedError("Use client.call_tool() directly")
+async def _stop_stdio(proc: Any) -> None:
+    if proc.returncode is None:
+        with suppress(ProcessLookupError):
+            proc.kill()
+    await proc.wait()
+
+
+def _server_specs(config: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(config, dict):
+        return {}
+    legacy, modern = config.get("servers", {}), config.get("mcpServers", {})
+    return ({**(legacy if isinstance(legacy, dict) else {}),
+             **(modern if isinstance(modern, dict) else {})})
+
+
+def _filter_tools(name: str, cfg: dict[str, Any], listed: Any) -> list[tuple[str, str, dict[str, Any]]]:
+    allow = cfg.get("tools")
+    if allow is not None and (not isinstance(allow, list) or not all(isinstance(t, str) for t in allow)):
+        raise ValueError("MCP tools must be a list of exact names")
+    if not isinstance(listed, list):
+        raise ValueError("MCP tools/list returned no list")
+    results = []
+    for tool in listed:
+        if not isinstance(tool, dict) or not isinstance(short := tool.get("name"), str) or not _NAME.fullmatch(short):
+            continue
+        if allow is not None and short not in allow:
+            continue
+        advertised = f"mcp_{name}_{short}"
+        # Look up the historical names exactly, never parse model-provided strings.
+        if not _NAME.fullmatch(advertised):
+            continue
+        parameters = tool.get("inputSchema", {"type": "object", "properties": {}})
+        if not isinstance(parameters, dict):
+            continue
+        schema = {"type": "function", "function": {
+            "name": advertised, "description": str(tool.get("description") or f"MCP tool from {name}")[:900],
+            "parameters": parameters,
+        }}
+        results.append((advertised, short, schema))
+    return results
+
+
+async def _connect(name: str, cfg: dict[str, Any]):
+    proc = client = None
+    try:
+        async with asyncio.timeout(10):
+            transport = cfg.get("transport", "http" if "url" in cfg else "stdio")
+            if transport == "http":
+                client = await _start_http_server(name, cfg)
+                tools = client._tools
+            elif transport == "stdio":
+                proc, reader, writer = await _start_stdio_server(name, cfg)
+                init = await _stdio_request(writer, reader, {
+                    "jsonrpc": "2.0", "id": 1, "method": "initialize",
+                    "params": {"protocolVersion": "2024-11-05", "capabilities": {},
+                               "clientInfo": {"name": "macagent", "version": "2.0"}},
+                })
+                if "error" in init or "result" not in init:
+                    raise ValueError("MCP initialization failed")
+                await _stdio_request(writer, reader, {"jsonrpc": "2.0", "method": "notifications/initialized"})
+                response = await _stdio_request(writer, reader, {
+                    "jsonrpc": "2.0", "id": 2, "method": "tools/list",
+                })
+                tools = response.get("result", {}).get("tools")
+            else:
+                raise ValueError("Unsupported MCP transport")
+            routes = _filter_tools(name, cfg, tools)
+            if client is not None:
+                _http_clients[name] = client
+            if proc is not None:
+                _mcp_servers[name] = {"proc": proc, "reader": reader, "writer": writer, "lock": asyncio.Lock(), "next_id": 3}
+            return routes
+    except BaseException as exc:
+        if proc is not None:
+            await _stop_stdio(proc)
+        if client is not None:
+            await client.close()
+        if not isinstance(exc, Exception):
+            raise
+        _LOG.warning("MCP server %s unavailable (%s); other servers remain usable", name, type(exc).__name__)
+        return None
 
 
 async def initialize() -> None:
-    """Initialize MCP servers and collect their tools. Feature-flagged via ENABLE_MCP."""
-    global _mcp_servers, _mcp_tools, _mcp_initialized, _http_clients
-    if _mcp_initialized:
-        return
-    _mcp_initialized = True
+    """Connect configured servers concurrently and register exact advertised routes."""
+    global _mcp_initialized
     if not ENABLE_MCP:
         return
-
-    config = _load_config()
-    servers = config.get("servers", {})
-    for name, cfg in servers.items():
-        transport = cfg.get("transport", "stdio")
-        try:
-            if transport == "http":
-                client = await _start_http_server(name, cfg)
-                _http_clients[name] = client
-                _mcp_tools.extend(client._tools)
-            else:
-                proc, reader, writer = await _start_stdio_server(name, cfg)
-                # Initialize MCP session
-                init_req = {
-                    "jsonrpc": "2.0",
-                    "id": 1,
-                    "method": "initialize",
-                    "params": {
-                        "protocolVersion": "2024-11-05",
-                        "capabilities": {},
-                        "clientInfo": {"name": "macagent", "version": "2.0"},
-                    },
-                }
-                resp = await _stdio_request(writer, reader, init_req)
-                if "error" in resp:
-                    proc.kill()
+    async with _init_lock:
+        if _mcp_initialized:
+            return
+        specs = [(name, cfg) for name, cfg in _server_specs(_load_config()).items()
+                 if _NAME.fullmatch(name) and isinstance(cfg, dict)]
+        results = await asyncio.gather(*(_connect(name, cfg) for name, cfg in specs))
+        for (name, _), rows in zip(specs, results, strict=True):
+            for advertised, short, schema in rows or []:
+                if advertised in _routes:
+                    _LOG.warning("Ignored colliding MCP tool name: %s", advertised)
                     continue
-
-                # List tools
-                list_req = {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}
-                list_resp = await _stdio_request(writer, reader, list_req)
-                tools = []
-                if "result" in list_resp and "tools" in list_resp["result"]:
-                    for t in list_resp["result"]["tools"]:
-                        tools.append({
-                            "type": "function",
-                            "function": {
-                                "name": f"mcp_{name}_{t['name']}",
-                                "description": t.get("description", f"MCP tool from {name} server"),
-                                "parameters": t.get("inputSchema", {"type": "object", "properties": {}}),
-                            },
-                        })
-                _mcp_servers[name] = {"proc": proc, "reader": reader, "writer": writer, "transport": "stdio"}
-                _mcp_tools.extend(tools)
-        except Exception:
-            pass
+                _routes[advertised] = (name, short)
+                _mcp_tools.append(schema)
+        _mcp_initialized = True
+        _LOG.warning("MCP: %d servers, %d tools loaded", sum(rows is not None for rows in results), len(_mcp_tools))
 
 
 async def get_tools() -> list[dict[str, Any]]:
-    """Return MCP tool schemas for injection into Ollama requests."""
     if not ENABLE_MCP:
         return []
     await initialize()
-    return _mcp_tools
+    return list(_mcp_tools)
 
 
 async def call_tool(tool_name: str, arguments: dict[str, Any]) -> str:
-    """Execute an MCP tool call. Tool name format: mcp_<server>_<tool>."""
     if not ENABLE_MCP:
         return "ERROR: MCP bridge is disabled (set ENABLE_MCP=true)"
     await initialize()
-    # Parse server and tool name from mcp_<server>_<tool>
-    parts = tool_name.split("_", 2)
-    if len(parts) < 3:
-        return "ERROR: invalid MCP tool name"
-    server_name, tool_short_name = parts[1], parts[2]
-
-    # HTTP transport
+    if tool_name not in _routes:
+        return "ERROR: MCP tool is not allowlisted and advertised"
+    server_name, tool_short_name = _routes[tool_name]
     if server_name in _http_clients:
-        client = _http_clients[server_name]
-        return await client.call_tool(tool_short_name, arguments)
-
-    # stdio transport
-    server_info = _mcp_servers.get(server_name)
-    if not server_info:
-        return f"ERROR: MCP server '{server_name}' not available"
-    writer = server_info["writer"]
-    reader = server_info["reader"]
-    req = {
-        "jsonrpc": "2.0",
-        "id": 3,
-        "method": "tools/call",
-        "params": {"name": tool_short_name, "arguments": arguments},
-    }
-    resp = await _stdio_request(writer, reader, req)
-    if "error" in resp:
-        return f"ERROR: MCP tool call failed: {resp['error']}"
+        return await _http_clients[server_name].call_tool(tool_short_name, arguments)
+    server = _mcp_servers.get(server_name)
+    if not server:
+        return "ERROR: MCP subprocess is unavailable"
+    async with server["lock"]:
+        if server["proc"].returncode is not None:
+            return "ERROR: MCP subprocess is unavailable"
+        request = {"jsonrpc": "2.0", "id": server["next_id"], "method": "tools/call",
+                   "params": {"name": tool_short_name, "arguments": arguments}}
+        server["next_id"] += 1
+        try:
+            async with asyncio.timeout(30):
+                resp = await _stdio_request(server["writer"], server["reader"], request)
+        except BaseException as exc:
+            await _stop_stdio(server["proc"])
+            if not isinstance(exc, Exception):
+                raise
+            return "ERROR: MCP subprocess failed or timed out"
+    if "error" in resp or resp.get("result", {}).get("isError") is True:
+        return "ERROR: MCP tool reported failure"
     result = resp.get("result", {})
     return json.dumps(result) if result else "MCP tool executed successfully"
 
 
 async def shutdown() -> None:
-    """Shutdown all MCP server subprocesses and HTTP clients."""
-    for name, info in _mcp_servers.items():
-        try:
-            info["proc"].kill()
-        except Exception:
-            pass
-    for name, client in _http_clients.items():
-        try:
-            await client.close()
-        except Exception:
-            pass
-    _mcp_servers.clear()
-    _http_clients.clear()
-    _mcp_tools.clear()
+    global _mcp_initialized
+    async with _init_lock:
+        await asyncio.gather(*(_stop_stdio(info["proc"]) for info in _mcp_servers.values()),
+                             *(client.close() for client in _http_clients.values()), return_exceptions=True)
+        _mcp_servers.clear()
+        _http_clients.clear()
+        _mcp_tools.clear()
+        _routes.clear()
+        _mcp_initialized = False
 
 
 mcp_bridge = type("MCPBridge", (), {
