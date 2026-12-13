@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import logging
 import re
+import sys
 from contextlib import suppress
 import os
 import asyncio
@@ -229,6 +230,50 @@ def _server_specs(config: dict[str, Any]) -> dict[str, Any]:
              **(modern if isinstance(modern, dict) else {})})
 
 
+_NATIVE_TOOLS = {
+    "mail": "mail_search", "calendar": "events", "reminders": "reminders",
+    "notes": "notes", "contacts": "contacts", "messages": "messages_search",
+    "safari": "safari_tabs", "music": "now_playing", "shortcuts": "shortcuts",
+}
+_NATIVE_FDA_APPS = {"mail", "reminders", "notes", "messages"}
+NATIVE_PREFIX = "mcp_native-apps_"
+
+
+def _native_apps() -> set[str]:
+    if sys.platform != "darwin":
+        return set()
+    enabled = {item.strip().lower() for item in os.getenv("MACOS_APPS_ALLOW", "").split(",")}
+    return enabled & _NATIVE_TOOLS.keys()
+
+
+def _native_doctor_fda(reply: dict[str, Any]) -> bool:
+    result = reply.get("result")
+    if not isinstance(result, dict) or result.get("isError") is True:
+        return False
+    payload = result.get("structuredContent")
+    if not isinstance(payload, dict):
+        for item in result.get("content", []):
+            if not isinstance(item, dict) or item.get("type") != "text":
+                continue
+            try:
+                payload = json.loads(item.get("text", ""))
+            except (ValueError, TypeError):
+                continue
+            if isinstance(payload, dict):
+                break
+    if not isinstance(payload, dict) or not isinstance(payload.get("surfaces"), list):
+        return False
+    return any(isinstance(row, dict) and row.get("surface") == "full_disk_access"
+               and row.get("ok") is True for row in payload["surfaces"])
+
+
+def _native_config() -> dict[str, Any]:
+    # No arbitrary flags, send mode, alternate binary, or credentials. Install
+    # the pinned executable separately; this integration never downloads one.
+    return {"command": "macos-apps-mcp", "transport": "stdio",
+            "env": {"MACOS_APPS_READ_ONLY": "1", "MACOS_APPS_ALLOW_SEND": ""}}
+
+
 def _filter_tools(name: str, cfg: dict[str, Any], listed: Any) -> list[tuple[str, str, dict[str, Any]]]:
     allow = cfg.get("tools")
     if allow is not None and (not isinstance(allow, list) or not all(isinstance(t, str) for t in allow)):
@@ -257,7 +302,13 @@ def _filter_tools(name: str, cfg: dict[str, Any], listed: Any) -> list[tuple[str
 
 
 async def _connect(name: str, cfg: dict[str, Any]):
+    native_apps = _native_apps() if name == "native-apps" else set()
+    if name == "native-apps" and not native_apps:
+        return None
+    if native_apps:
+        cfg = _native_config()
     proc = client = None
+    next_id = 3
     try:
         async with asyncio.timeout(10):
             transport = cfg.get("transport", "http" if "url" in cfg else "stdio")
@@ -278,13 +329,26 @@ async def _connect(name: str, cfg: dict[str, Any]):
                     "jsonrpc": "2.0", "id": 2, "method": "tools/list",
                 })
                 tools = response.get("result", {}).get("tools")
+                if native_apps:
+                    if native_apps & _NATIVE_FDA_APPS:
+                        doctor = await _stdio_request(writer, reader, {
+                            "jsonrpc": "2.0", "id": next_id, "method": "tools/call",
+                            "params": {"name": "doctor", "arguments": {"request": False}},
+                        })
+                        next_id += 1
+                        if not _native_doctor_fda(doctor):
+                            _LOG.warning("Native Apps MCP: Full Disk Access not confirmed; private-store tools withheld")
+                            native_apps -= _NATIVE_FDA_APPS
+                        else:
+                            _LOG.warning("Native Apps MCP: Full Disk Access probe passed")
+                    cfg["tools"] = sorted(_NATIVE_TOOLS[app] for app in native_apps)
             else:
                 raise ValueError("Unsupported MCP transport")
             routes = _filter_tools(name, cfg, tools)
             if client is not None:
                 _http_clients[name] = client
             if proc is not None:
-                _mcp_servers[name] = {"proc": proc, "reader": reader, "writer": writer, "lock": asyncio.Lock(), "next_id": 3}
+                _mcp_servers[name] = {"proc": proc, "reader": reader, "writer": writer, "lock": asyncio.Lock(), "next_id": next_id}
             return routes
     except BaseException as exc:
         if proc is not None:

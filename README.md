@@ -250,3 +250,24 @@ an empty list exposes none, while omitting it preserves existing tool
 exposure. Only run trusted local server commands. Stdio children receive
 a minimal environment plus their explicit `env` configuration, not
 MacAgent's login credentials.
+
+### Optional Native Apps MCP (macOS desktop only)
+
+Install the separately maintained native app adapter on your Mac with
+`uv tool install 'macos-apps-mcp==0.16.1'` and ensure its executable is
+on the MacAgent launcher's PATH. This opt-in package provides the native
+Apple EventKit and app integrations without adding dependencies to the
+base or phone installations. Set `ENABLE_MCP=true` and set only the
+apps you need, for example `MACOS_APPS_ALLOW=calendar,notes`. Recognized
+app names: `mail,calendar,reminders,notes,contacts,messages,safari,music,shortcuts`.
+Private results go to your **local desktop Ollama** context. This does not
+enable Native Apps MCP in phone chat or expose the companion to private app
+data. The bridge never enables outbound or write tools from this package.
+The existing desktop Notes creation tool still requires approval.
+
+On startup, the adapter checks Full Disk Access without prompting when a
+private-store app is selected. If access is not confirmed, those app tools
+are withheld. If you want those tools, grant access to the actual launching
+app in **System Settings → Privacy & Security → Full Disk Access**, then
+restart. Individual adapters can also require Automation, Calendars, or
+Contacts permission. Grant just the permissions you need.

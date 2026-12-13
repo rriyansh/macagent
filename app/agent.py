@@ -13,7 +13,8 @@ from typing import Any, AsyncIterator
 
 from .config import settings
 from .llm import OllamaError, ollama
-from .mcp_bridge import mcp_bridge
+from .mcp_bridge import NATIVE_PREFIX, mcp_bridge
+from .ollama_readiness import local_model_status
 from .safety import ToolError, queue_confirmation
 from . import audit
 from .tools import TOOLS
@@ -410,6 +411,11 @@ class Agent:
                     allowed_mcp: set[str] = set()
                     if schemas is not None and settings.enable_mcp:
                         mcp_tools = await mcp_bridge.get_tools()
+                        if any(tool["function"]["name"].startswith(NATIVE_PREFIX) for tool in mcp_tools):
+                            local, models = await local_model_status()
+                            if not local or not all(models.values()):
+                                mcp_tools = [tool for tool in mcp_tools
+                                             if not tool["function"]["name"].startswith(NATIVE_PREFIX)]
                         allowed_mcp = {tool["function"]["name"] for tool in mcp_tools}
                         schemas += mcp_tools
                     async for chunk in ollama.route_and_stream(messages, user_text, schemas):

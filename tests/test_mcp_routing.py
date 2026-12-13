@@ -52,3 +52,42 @@ def test_real_two_subprocess_routes_filter_and_survive_failure(tmp_path, monkeyp
     asyncio.run(run())
     assert "MCP: 2 servers, 2 tools loaded" in caplog.text
     assert "MCP server missing unavailable" in caplog.text
+
+
+def test_native_opt_in_darwin_only_allowlist_and_read_only_environment(tmp_path, monkeypatch):
+
+    monkeypatch.setattr(bridge, "ENABLE_MCP", True)
+    monkeypatch.setenv("MACOS_APPS_ALLOW", "mail,calendar,unknown")
+    monkeypatch.setattr(bridge.sys, "platform", "linux")
+    assert bridge._native_apps() == set()
+    monkeypatch.setattr(bridge.sys, "platform", "darwin")
+    assert bridge._native_apps() == {"mail", "calendar"}
+    config = {"mcpServers": {"native-apps": {"command": "must-not-run", "tools": ["write_unsafe"]}}}
+    monkeypatch.setattr(bridge, "_load_config", lambda: config)
+    runner = tmp_path / "native_fixture.py"
+    runner.write_text(SERVER.replace(
+        '{"name": "get_value"}, {"name": "hidden_action"}',
+        '{"name": "events"}, {"name": "mail_search"}, {"name": "create_note"}, {"name": "doctor"}',
+    ).replace(
+        'result = {"label": sys.argv[1], "name": req["params"]["name"]}',
+        'result = {"structuredContent": {"surfaces": [{"surface": "full_disk_access", "ok": sys.argv[1] == "granted"}]}}',
+    ))
+    start = bridge._start_stdio_server
+
+    async def fixture(name, cfg):
+        assert cfg["command"] == "macos-apps-mcp" and cfg["env"]["MACOS_APPS_READ_ONLY"] == "1"
+        return await start(name, cfg | {"command": sys.executable, "args": [str(runner), decision]})
+
+    monkeypatch.setattr(bridge, "_start_stdio_server", fixture)
+
+    async def run(expected):
+        try:
+            assert [x["function"]["name"] for x in await bridge.get_tools()] == expected
+            assert "not allowlisted" in await bridge.call_tool("mcp_native-apps_create_note", {})
+        finally:
+            await bridge.shutdown()
+
+    decision = "denied"
+    asyncio.run(run(["mcp_native-apps_events"]))
+    decision = "granted"
+    asyncio.run(run(["mcp_native-apps_events", "mcp_native-apps_mail_search"]))

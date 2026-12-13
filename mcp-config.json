@@ -1,5 +1,9 @@
 {
   "mcpServers": {
+    "native-apps": {
+      "command": "macos-apps-mcp",
+      "transport": "stdio"
+    },
     "filesystem": {
       "command": "npx",
       "args": ["-y", "@modelcontextprotocol/server-filesystem", "~/AgentWorkspace"],
