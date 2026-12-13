@@ -298,3 +298,48 @@ def test_discovered_launch_opt_in_is_path_bound_and_launch_only(monkeypatch, tmp
     monkeypatch.setattr(catalog, "_cache", None)
     assert api.post("/api/phone/app-catalog/refresh", headers=AUTH).json()["apps"] == []
     assert bundle not in api.get("/api/phone/apps", headers=AUTH).json()["apps"]
+
+
+def test_cancelled_app_launch_reaps_open_process(monkeypatch):
+    monkeypatch.setattr(phone.sys, "platform", "darwin")
+    monkeypatch.setenv("PHONE_APPS", "com.apple.Notes")
+    results = []
+
+    async def scenario():
+        started = asyncio.Event()
+        reaped = asyncio.Event()
+
+        class OpenProcess:
+            returncode = None
+
+            async def wait(self):
+                if self.returncode is not None:
+                    reaped.set()
+                    return self.returncode
+                started.set()
+                await asyncio.Future()
+
+            def kill(self):
+                self.returncode = -9
+
+        proc = OpenProcess()
+
+        async def open_app(*args, **kwargs):
+            return proc
+
+        monkeypatch.setattr(phone.asyncio, "create_subprocess_exec", open_app)
+        monkeypatch.setattr(phone.phone_activity, "log_launch", lambda bundle, result, ms: results.append(result))
+        monkeypatch.setattr(phone.audit, "record", lambda *args: None)
+        task = asyncio.create_task(phone.phone_open(phone.AppOpen(bundle="com.apple.Notes"), None))
+        await asyncio.wait_for(started.wait(), timeout=1)
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+        else:
+            raise AssertionError("Cancellation must propagate")
+        assert proc.returncode == -9 and reaped.is_set()
+
+    asyncio.run(scenario())
+    assert results == ["cancelled"]

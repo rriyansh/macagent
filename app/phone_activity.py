@@ -13,7 +13,7 @@ _LOCK = threading.Lock()
 _LIMIT = 256 * 1024
 _LINE = 1024
 _BUNDLE = re.compile(r"[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)+")
-_RESULTS = {"opened", "denied", "unavailable", "timed_out", "failed"}
+_RESULTS = {"opened", "denied", "unavailable", "timed_out", "cancelled", "failed"}
 
 
 def _directory() -> int:

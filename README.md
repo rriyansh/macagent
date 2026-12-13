@@ -182,6 +182,7 @@ permissions, real hardware, or your tailnet.
 
 - **Desktop won’t start:** confirm Ollama is reachable and the configured
   tag is installed. Create `APP_TOKEN` in `.env` before first launch.
+- **Launch interrupted:** A cancelled server request cleans up the launcher and records it as cancelled. It cannot undo an app already opened by macOS.
 - **Phone won’t pair:** use the Serve HTTPS URL, the phone token, and a
   device signed into the intended tailnet. Don’t change either bind host
   to a LAN or public address to work around pairing.

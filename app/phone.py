@@ -407,14 +407,17 @@ async def phone_open(body: AppOpen, request: Request):
             raise HTTPException(503, "Mac app launcher is unavailable.") from error
         try:
             code = await asyncio.wait_for(proc.wait(), timeout=6)
-        except TimeoutError as error:
-            result = "timed_out"
+        except (TimeoutError, asyncio.CancelledError) as error:
+            cancelled = isinstance(error, asyncio.CancelledError)
+            result = "cancelled" if cancelled else "timed_out"
             if proc.returncode is None:
                 try:
                     proc.kill()
                 except ProcessLookupError:
                     pass
             await proc.wait()
+            if cancelled:
+                raise
             raise HTTPException(504, "Opening the app timed out.") from error
         if code:
             raise HTTPException(404, "Could not open that Mac app.")
