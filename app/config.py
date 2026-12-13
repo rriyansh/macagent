@@ -90,7 +90,7 @@ def load() -> Settings:
         num_thread=int(_env("NUM_THREAD", "4")),
         num_predict=int(_env("NUM_PREDICT", "768")),
         keep_alive=_env("KEEP_ALIVE", "30m"),
-        max_steps=int(_env("MAX_STEPS", "8")),
+        max_steps=max(1, min(15, int(_env("AGENT_MAX_TURNS", _env("MAX_STEPS", "15"))))),
         workspace=workspace,
         read_roots=roots,
         brave_path=_path(_env("BRAVE_PATH", "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser")),

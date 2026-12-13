@@ -19,9 +19,9 @@ from . import audit
 from .tools import TOOLS
 from .tools.base import Tool
 
-MAX_TOOL_STEPS = 10
+MAX_TOOL_STEPS = 15
 MAX_TOOL_CALLS = 10
-PARALLEL_TOOL_CALLS = 3
+PARALLEL_TOOL_CALLS = 5
 CALL_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 TOOL_UNSUPPORTED = re.compile(r"does not support tools|doesn't support tools|tool calling (?:is )?not supported", re.I)
 FILE_RE = re.compile(r"\[file: ([^\]]+)\]")
@@ -365,10 +365,18 @@ async def _execute_parallel(
             return call.call_id or call.name, call.name, f"CONFIRMATION_REQUIRED:{cid}:{desc}", args
         return call.call_id or call.name, call.name, obs, args
 
+    async def isolated(call: ToolCall) -> tuple[str, str, str, dict[str, Any]]:
+        try:
+            return await run_one(call)
+        except Exception:
+            # Preserve the model's correlation ID without exposing an exception's
+            # potentially private payload. Cancellation still propagates.
+            return call.call_id or call.name, call.name, "ERROR: tool execution failed.", {}
+
     results = []
     for offset in range(0, len(tool_calls), PARALLEL_TOOL_CALLS):
         batch = tool_calls[offset:offset + PARALLEL_TOOL_CALLS]
-        results.extend(await asyncio.gather(*(run_one(call) for call in batch)))
+        results.extend(await asyncio.gather(*(isolated(call) for call in batch)))
     return results
 
 
@@ -386,6 +394,7 @@ class Agent:
         ]
         files: list[str] = []
         final, last_obs = "", ""
+        tool_counts = {"succeeded": 0, "failed": 0, "awaiting approval": 0}
         empty_retries = bad_format = 0
         tools_map = {t.name: t for t in TOOLS.values()}
         native = self.native
@@ -457,6 +466,9 @@ class Agent:
                 for call_id, name, obs, args in results:
                     tool = tools_map.get(name)
                     yield {"type": "tool", "name": name, "label": tool.label if tool else name, "args": _brief(args)}
+                    outcome = ("awaiting approval" if obs.startswith("CONFIRMATION_REQUIRED:") else
+                               "failed" if obs.startswith("ERROR") else "succeeded")
+                    tool_counts[outcome] += 1
                     if obs.startswith("CONFIRMATION_REQUIRED:"):
                         _, cid, desc = obs.split(":", 2)
                         yield {"type": "confirm", "id": cid, "text": desc}
@@ -472,7 +484,8 @@ class Agent:
                         messages.append({"role": "user", "content": "TOOL_RESULT " + json.dumps(result_message)})
 
             else:
-                final = f"I hit the step limit. Last result:\n{last_obs[:600]}"
+                summary = ", ".join(f"{count} {state}" for state, count in tool_counts.items())
+                final = f"Reached turn limit. Tool results: {summary}."
 
             session.history += [{"role": "user", "content": user_text}, {"role": "assistant", "content": final}]
             prune_history(session.history, settings.history_budget, settings.max_history_turns)

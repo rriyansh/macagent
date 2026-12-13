@@ -216,3 +216,63 @@ def test_fit_drops_whole_tool_group_and_keeps_current_user():
     agent_mod.fit(messages, 120, current_user)
     assert messages[1] is current_user
     assert messages[2]["tool_calls"][0]["id"] == messages[3]["tool_call_id"] == "kept"
+
+
+def test_parallel_failure_keeps_other_results_and_exact_ids(monkeypatch):
+    from copy import deepcopy
+    from dataclasses import replace
+
+    monkeypatch.setattr(agent_mod, "settings", replace(settings, max_steps=15))
+    wire = []
+    tools = ("launch_app", "volume_set", "screenshot_app")
+
+    async def exercise():
+        all_started = asyncio.Event()
+        started = set()
+
+        async def dispatch(tool, args):
+            started.add(tool.name)
+            if len(started) == 3:
+                all_started.set()
+            await asyncio.wait_for(all_started.wait(), 1)
+            if tool.name == "screenshot_app":
+                raise RuntimeError("fixture-sensitive-detail")
+            return "fixture success"
+
+        async def provider(messages, prompt, schemas):
+            wire.append(deepcopy(messages))
+            if len(wire) == 1:
+                yield {"message": {"tool_calls": [
+                    _native("launch_app", {"name": "Notes"}, "open"),
+                    _native("volume_set", {"level": 40}, "volume"),
+                    _native("screenshot_app", {}, "shot"),
+                ]}}
+            else:
+                yield {"message": {"content": "Two succeeded; screenshot failed."}}
+
+        monkeypatch.setattr(agent_mod, "_execute", dispatch)
+        monkeypatch.setattr(agent_mod.ollama, "route_and_stream", provider)
+        events = [e async for e in agent_mod.Agent().run(agent_mod.Session(), "Open Notes, set volume to 40, and take a screenshot")]
+        assert started == set(tools)
+        assert [e["ok"] for e in events if e["type"] == "result"] == [True, True, False]
+        assert events[-1]["text"] == "Two succeeded; screenshot failed."
+
+    asyncio.run(exercise())
+    assert [row["tool_call_id"] for row in wire[1][-3:]] == ["open", "volume", "shot"]
+    assert "fixture-sensitive-detail" not in str(wire)
+
+
+def test_configured_turn_limit_summarizes_results(monkeypatch):
+    from dataclasses import replace
+
+    monkeypatch.setattr(agent_mod, "settings", replace(settings, max_steps=1))
+
+    async def dispatch(tool, args):
+        return "fixture"
+
+    monkeypatch.setattr(agent_mod, "_execute", dispatch)
+    monkeypatch.setattr(agent_mod.ollama, "route_and_stream", _scripted([
+        {"tool_calls": [_native("battery_status", {}, "battery")]},
+    ]))
+    result = _run("battery")
+    assert result[-1]["text"] == "Reached turn limit. Tool results: 1 succeeded, 0 failed, 0 awaiting approval."
