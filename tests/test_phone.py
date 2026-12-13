@@ -118,3 +118,120 @@ def test_chat_stream_json_and_backend_fencing(monkeypatch):
     monkeypatch.setenv("NVIDIA_API_KEY", "dummy-nvidia")
     assert asyncio.run(collect()) == ["cloud"]
     assert destinations == ["http://127.0.0.1:11434/api/chat", "https://integrate.api.nvidia.com/v1/chat/completions"]
+
+
+def test_model_catalog_and_exact_selection_are_authenticated(monkeypatch, tmp_path):
+    api, _ = client_for(monkeypatch, tmp_path)
+    monkeypatch.setenv("PHONE_PROVIDER", "ollama")
+    original = httpx.AsyncClient
+    calls = []
+
+    async def fixture(request):
+        calls.append((request.method, str(request.url)))
+        if request.url.path == "/api/tags":
+            return httpx.Response(200, json={"models": [
+                {"name": "zeta:latest"},
+                {"model": "alpha:4b"},
+                {"name": phone.settings.ollama_fast_model},
+                {"name": "zeta:latest"},
+                {"name": "not a tag"},
+                {"name": "qwen:cloud"},
+                {"name": "qwen:big-cloud"},
+                {"name": "alias:latest", "remote_host": "https://ollama.com"},
+                {"name": "x" * (phone.MAX_MODEL_TAG + 1)},
+                None,
+            ]})
+        assert request.url.path == "/api/chat"
+        body = json.loads(request.content)
+        assert body["model"] == "zeta:latest"
+        assert body["think"] is False and "tools" not in body
+        assert "Authorization" not in request.headers
+        return httpx.Response(200, content=(
+            b'{"message":{"thinking":"private","content":"<thi"}}\n'
+            b'{"message":{"content":"nk>hidden</thi"}}\n'
+            b'{"message":{"content":"nk>hello"}}\n'
+            b'{"message":{"content":" world"}}\n'
+        ))
+
+    def factory(**options):
+        if "transport" in options:
+            return original(**options)
+        assert options["trust_env"] is False
+        return original(transport=httpx.MockTransport(fixture), **options)
+
+    monkeypatch.setattr(phone.httpx, "AsyncClient", factory)
+    assert api.get("/api/phone/models").status_code == 401
+    assert api.post("/api/phone/chat", json={"message": "Hi", "model": "zeta:latest"}).status_code == 401
+    assert calls == []
+    models = api.get("/api/phone/models", headers=AUTH).json()
+    assert models == {
+        "models": sorted(["alpha:4b", phone.settings.ollama_fast_model, "zeta:latest"]),
+        "default": phone.settings.ollama_fast_model,
+    }
+    assert api.post("/api/phone/chat", json={"message": "Hi", "model": "ZETA:latest"}, headers=AUTH).status_code == 422
+    assert api.post("/api/phone/chat", json={"message": "Hi", "tools": []}, headers=AUTH).status_code == 422
+    assert all(method == "GET" for method, _ in calls)
+    stream = api.post("/api/phone/chat", json={"message": "Hi", "model": "zeta:latest"}, headers=AUTH)
+    assert stream.is_success
+    frames = [json.loads(line[6:]) for line in stream.text.splitlines() if line.startswith("data: ")]
+    assert frames == [
+        {"type": "status", "stage": "generating"},
+        {"type": "text", "text": "hello"},
+        {"type": "text", "text": " world"},
+        {"type": "done"},
+    ]
+    assert calls[-1] == ("POST", "http://127.0.0.1:11434/api/chat")
+    monkeypatch.setenv("PHONE_PROVIDER", "nvidia")
+    before = calls[:]
+    assert api.get("/api/phone/models", headers=AUTH).json() == {"models": [], "default": None}
+    assert api.post("/api/phone/chat", json={"message": "Hi", "model": "zeta:latest"}, headers=AUTH).status_code == 400
+    assert calls == before
+
+
+def test_model_catalog_failure_is_bounded(monkeypatch, tmp_path):
+    api, _ = client_for(monkeypatch, tmp_path)
+    monkeypatch.setenv("PHONE_PROVIDER", "ollama")
+    original = httpx.AsyncClient
+    responses = iter([
+        httpx.Response(200, content=b"x" * (phone.MAX_MODEL_CATALOG + 1)),
+        httpx.Response(200, json={"models": None}),
+        httpx.Response(302, headers={"Location": "https://example.invalid/"}),
+        httpx.Response(200, json={"models": []}),
+    ])
+
+    def fixture(request):
+        assert str(request.url) == "http://127.0.0.1:11434/api/tags"
+        return next(responses)
+
+    def factory(**options):
+        if "transport" in options:
+            return original(**options)
+        return original(transport=httpx.MockTransport(fixture), **options)
+
+    monkeypatch.setattr(phone.httpx, "AsyncClient", factory)
+    for _ in range(3):
+        result = api.get("/api/phone/models", headers=AUTH)
+        assert result.status_code == 503
+        assert "Ollama" in result.json()["detail"]
+    assert api.get("/api/phone/models", headers=AUTH).json() == {"models": [], "default": None}
+
+
+def test_provider_frames_keep_split_utf8_and_cap_unterminated_lines():
+    class ProviderStream(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b'{"text":"caf\xc3'
+            yield b'\xa9"}\r\n'
+            yield b"y" * (phone.MAX_PROVIDER_FRAME + 1)
+
+    async def check():
+        response = httpx.Response(200, stream=ProviderStream())
+        frames = phone._provider_frames(response)
+        assert await anext(frames) == '{"text":"café"}'
+        try:
+            await anext(frames)
+        except ValueError as error:
+            assert "too large" in str(error)
+        else:
+            raise AssertionError("An oversized frame was accepted")
+
+    asyncio.run(check())

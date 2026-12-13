@@ -12,12 +12,13 @@ import sys
 from pathlib import Path
 
 import httpx
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from .config import ROOT, settings
+from .phone_files import PREVIEW_TYPES, components, list_folder, open_directory
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 MAX_FILE = 128 * 1024
@@ -25,6 +26,11 @@ TEXT_TYPES = {".txt", ".md", ".csv"}
 BUNDLE = re.compile(r"[a-zA-Z0-9]+(?:[.-][a-zA-Z0-9]+)+")
 TOKEN = re.compile(r"[a-f0-9]{64}")
 CHAT_SLOTS = asyncio.Semaphore(2)
+CATALOG_SLOTS = asyncio.Semaphore(2)
+OLLAMA_BASE = "http://127.0.0.1:11434"
+MAX_MODEL_CATALOG = 256 * 1024
+MAX_MODEL_TAG = 256
+MAX_PROVIDER_FRAME = 100_000
 WRITE_LOCK = asyncio.Lock()
 
 
@@ -132,14 +138,18 @@ async def phone_open(body: AppOpen):
     return {"ok": True}
 
 
+@app.get("/api/phone/files", dependencies=[Depends(_pair)])
+def phone_files(directory: str = Query(default="", max_length=959)):
+    return list_folder(_workspace(), directory)
+
+
 @app.get("/api/phone/file", dependencies=[Depends(_pair)])
-def phone_file(name: str):
-    name = _filename(name)
-    fd = os.open(_workspace(), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    try:
-        data, _ = _read(fd, name)
-    finally:
-        os.close(fd)
+def phone_file(name: str = Query(max_length=959)):
+    parts = components(name)
+    if not parts or Path(parts[-1]).suffix.lower() not in PREVIEW_TYPES:
+        raise HTTPException(400, "Choose a supported visible text file.")
+    with open_directory(_workspace(), parts[:-1]) as fd:
+        data, _ = _read(fd, parts[-1])
     return {"name": name, "content": data.decode(), "revision": hashlib.sha256(data).hexdigest()}
 
 
@@ -190,21 +200,106 @@ class Turn(BaseModel):
 
 
 class PhoneChat(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     message: str = Field(min_length=1, max_length=4000)
     history: list[Turn] = Field(default_factory=list, max_length=6)
+    model: str | None = Field(default=None, min_length=1, max_length=MAX_MODEL_TAG)
+
+
+def _phone_provider() -> str:
+    return os.getenv("PHONE_PROVIDER", "ollama").strip().lower()
+
+
+async def _installed_ollama_models() -> list[str]:
+    if CATALOG_SLOTS.locked():
+        raise HTTPException(429, "Model lookup is busy. Try again shortly.")
+    try:
+        async with CATALOG_SLOTS, asyncio.timeout(4):
+            async with httpx.AsyncClient(timeout=3, trust_env=False, follow_redirects=False) as client:
+                async with client.stream("GET", f"{OLLAMA_BASE}/api/tags") as response:
+                    response.raise_for_status()
+                    raw = bytearray()
+                    async for chunk in response.aiter_bytes(chunk_size=8192):
+                        if len(raw) + len(chunk) > MAX_MODEL_CATALOG:
+                            raise ValueError("Model catalog exceeds the response limit.")
+                        raw.extend(chunk)
+            payload = json.loads(raw)
+            models = payload.get("models") if isinstance(payload, dict) else None
+            if not isinstance(models, list):
+                raise ValueError("Invalid Ollama model catalog.")
+            tags = set()
+            for item in models:
+                if not isinstance(item, dict) or item.get("remote_host") or item.get("remote_model"):
+                    continue
+                tag = item.get("name") or item.get("model")
+                if (
+                    isinstance(tag, str) and 1 <= len(tag) <= MAX_MODEL_TAG
+                    and not tag.casefold().endswith(("-cloud", ":cloud"))
+                    and all(char.isprintable() and not char.isspace() for char in tag)
+                ):
+                    tags.add(tag)
+            return sorted(tags, key=lambda tag: (tag.casefold(), tag))
+    except (httpx.HTTPError, ValueError, TimeoutError) as error:
+        raise HTTPException(503, "Could not read Ollama's local models. Check Ollama on the Mac.") from error
+
+
+async def _provider_frames(response: httpx.Response):
+    pending = bytearray()
+    async for chunk in response.aiter_bytes():
+        for i, part in enumerate(chunk.split(b"\n")):
+            if i:
+                yield pending.decode("utf-8").rstrip("\r")
+                pending.clear()
+            if len(pending) + len(part) > MAX_PROVIDER_FRAME:
+                raise ValueError("Provider sent a frame that was too large.")
+            pending.extend(part)
+    if pending:
+        yield pending.decode("utf-8").rstrip("\r")
+
+
+class _DisplayText:
+    """Remove inline thinking even when an opening or closing tag is split."""
+    _ASCII_FOLD = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+
+    def __init__(self):
+        self.pending = ""
+        self.hidden = False
+
+    def feed(self, chunk: str) -> str:
+        self.pending += chunk
+        output = []
+        while self.pending:
+            tag = "</think>" if self.hidden else "<think>"
+            lower = self.pending.translate(self._ASCII_FOLD)
+            index = lower.find(tag)
+            if index >= 0:
+                if not self.hidden:
+                    output.append(self.pending[:index])
+                self.pending = self.pending[index + len(tag):]
+                self.hidden = not self.hidden
+                continue
+            keep = next((n for n in range(min(len(tag) - 1, len(lower)), 0, -1)
+                         if lower.endswith(tag[:n])), 0)
+            end = len(self.pending) - keep
+            if not self.hidden:
+                output.append(self.pending[:end])
+            self.pending = self.pending[end:]
+            break
+        return "".join(output)
 
 
 async def _text_stream(body: PhoneChat):
     # Chat cannot call tools, read files, or operate the Mac. No automatic cloud fallback.
-    backend = os.getenv("PHONE_PROVIDER", "ollama").strip().lower()
+    backend = _phone_provider()
     messages = [{"role": "system", "content": (
         "Answer concisely. You are a text-only assistant without app, file or command access."
     )}, *(turn.model_dump() for turn in body.history),
         {"role": "user", "content": body.message}]
     hdr = {}
     if backend == "ollama":
-        url = "http://127.0.0.1:11434/api/chat"
-        payload = {"model": settings.ollama_fast_model, "messages": messages, "stream": True,
+        url = f"{OLLAMA_BASE}/api/chat"
+        payload = {"model": body.model or settings.ollama_fast_model, "messages": messages, "stream": True,
                    "keep_alive": settings.ollama_keep_alive, "think": False,
                    "options": {"num_ctx": 4096, "num_predict": 512}}
     elif backend == "nvidia":
@@ -220,7 +315,8 @@ async def _text_stream(body: PhoneChat):
         async with client.stream("POST", url, json=payload, headers=hdr) as response:
             response.raise_for_status()
             chars = 0
-            async for line in response.aiter_lines():
+            display = _DisplayText()
+            async for line in _provider_frames(response):
                 if backend == "nvidia":
                     if not line.startswith("data:"):
                         continue
@@ -229,38 +325,62 @@ async def _text_stream(body: PhoneChat):
                         break
                 if not line:
                     continue
-                if len(line) > 100_000:
-                    raise ValueError("Provider sent a frame that was too large.")
                 data = json.loads(line)
-                if "error" in data:
+                if not isinstance(data, dict) or "error" in data:
                     raise ValueError("The configured provider could not complete the response.")
                 if backend == "ollama":
-                    text = data.get("message", {}).get("content")
+                    message = data.get("message")
+                    text = message.get("content") if isinstance(message, dict) else None
                 else:
                     choices = data.get("choices") or []
-                    text = choices[0].get("delta", {}).get("content") if choices else None
+                    choice = choices[0] if isinstance(choices, list) and choices else None
+                    delta = choice.get("delta") if isinstance(choice, dict) else None
+                    text = delta.get("content") if isinstance(delta, dict) else None
                 if isinstance(text, str) and text:
                     chars += len(text)
                     if chars > 16_000:
                         raise ValueError("The response exceeded the display limit.")
-                    yield text
+                    visible = display.feed(text)
+                    if visible:
+                        yield visible
+            if display.pending and not display.hidden:
+                yield display.pending
 
 
 @app.get("/api/phone/status", dependencies=[Depends(_pair)])
 async def phone_status():
-    return {"provider": os.getenv("PHONE_PROVIDER", "ollama").strip().lower()}
+    return {"provider": _phone_provider()}
+
+
+@app.get("/api/phone/models", dependencies=[Depends(_pair)])
+async def phone_models():
+    if _phone_provider() != "ollama":
+        return {"models": [], "default": None}
+    models = await _installed_ollama_models()
+    default = settings.ollama_fast_model if settings.ollama_fast_model in models else next(iter(models), None)
+    return {"models": models, "default": default}
 
 
 @app.post("/api/phone/chat", dependencies=[Depends(_pair)])
 async def phone_chat(body: PhoneChat):
     if CHAT_SLOTS.locked():
         raise HTTPException(429, "The Mac is busy. Try again shortly.")
+    if _phone_provider() == "ollama":
+        models = await _installed_ollama_models()
+        preferred = settings.ollama_fast_model
+        selected = body.model or (preferred if preferred in models else next(iter(models), None))
+        if selected not in models:
+            raise HTTPException(422, "Select an installed Ollama model.")
+        body = body.model_copy(update={"model": selected})
+    elif body.model is not None:
+        raise HTTPException(400, "Model selection is only available for local Ollama.")
 
     def event(**values):
         return "data: " + json.dumps(values, ensure_ascii=False) + "\n\n"
 
     async def stream():
         async with CHAT_SLOTS:
+            yield event(type="status", stage="generating")
             try:
                 async with asyncio.timeout(75):
                     async for text in _text_stream(body):

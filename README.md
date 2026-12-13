@@ -83,8 +83,17 @@ Saving requires explicit approval and refuses a stale preview. It replaces the f
 shell, browser automation, delete, upload, or access to other Mac folders
 through the companion. Launching an app does not remotely operate its UI.
 
+The **Files** browser only lists visible folders and supported text inside
+`PHONE_WORKSPACE`. It can read nested documents and common source files as
+plain text. Symlinks, hardlinks, executables, hidden entries and paths outside
+the workspace are excluded. This does not provide Finder-wide access, media
+streaming, or Apple Notes sync. The existing top-level text edit API still
+requires explicit approval and an unchanged revision.
+
 The default phone chat uses local Ollama with the configured fast model,
-streamed text, bounded history, and no tool round trips. Keep Ollama running
+streamed text, bounded history, and no tool access. Use the model picker to switch
+between tags reported by the loopback Ollama server; known cloud tags are excluded.
+Reasoning text is not relayed; the UI shows a generic progress indicator. Keep Ollama running
 on loopback port 11434 and pre-pull `OLLAMA_FAST_MODEL`. Actual latency
 depends on the model and Mac. To opt into NVIDIA, set
 `PHONE_PROVIDER=nvidia`, `NVIDIA_API_KEY`, and `NVIDIA_MODEL` on the Mac and
