@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .config import ROOT, settings
 from .phone_app_catalog import local_app_catalog
-from . import audit, phone_actions, phone_activity, phone_clipboard
+from . import audit, phone_actions, phone_activity, phone_clipboard, phone_shortcuts
 from .phone_app_icons import phone_app_icon
 from .phone_files import PREVIEW_TYPES, components, list_folder, open_directory
 from .phone_status import running as native_app_running
@@ -39,6 +39,7 @@ MAX_MODEL_CATALOG = 256 * 1024
 MAX_MODEL_TAG = 256
 MAX_PROVIDER_FRAME = 100_000
 WRITE_LOCK = asyncio.Lock()
+SHORTCUT_LOCK = asyncio.Lock()
 
 
 def _pair(request: Request) -> None:
@@ -194,6 +195,56 @@ async def phone_action(body: AppAction):
                                     ok, (time.monotonic() - start) * 1000, "phone")
         except OSError as error:
             raise HTTPException(503, "Audit write failed. Check the Mac before retrying.") from error
+
+
+class ShortcutRun(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    id: str = Field(min_length=32, max_length=32, pattern=r"^[a-f0-9]{32}$")
+
+
+@app.get("/api/phone/shortcuts", dependencies=[Depends(_pair)])
+async def phone_shortcut_catalog():
+    configured = phone_shortcuts.allowed()
+    return {
+        "shortcuts": [{"id": shortcut_id, "name": name} for shortcut_id, name in
+                      sorted(configured.items(), key=lambda item: (item[1].casefold(), item[1]))],
+        "available": bool(configured) and phone_shortcuts.available(),
+    }
+
+
+@app.post("/api/phone/shortcuts/run", dependencies=[Depends(_pair)])
+async def phone_run_shortcut(body: ShortcutRun, request: Request):
+    if request.headers.get("x-macagent-intent") != "run-shortcut":
+        raise HTTPException(403, "Explicit shortcut action required.")
+    name = phone_shortcuts.allowed().get(body.id)
+    if name is None:
+        raise HTTPException(403, "Shortcut not on the Mac's allowlist.")
+    if not phone_shortcuts.available():
+        raise HTTPException(503, "Native Shortcuts is unavailable on the Mac.")
+    if SHORTCUT_LOCK.locked():
+        raise HTTPException(429, "Another shortcut is running.")
+    async with SHORTCUT_LOCK:
+        start = time.monotonic()
+        ok = False
+        try:
+            await asyncio.to_thread(audit.check_writable)
+        except OSError:
+            raise HTTPException(503, "Private audit log is unavailable; shortcut did not run.") from None
+        try:
+            ok = await phone_shortcuts.run(name)
+            if not ok:
+                raise HTTPException(502, "The Mac could not complete this shortcut.")
+            return {"ok": True}
+        except TimeoutError:
+            raise HTTPException(504, "Shortcut timed out. Check the Mac before retrying.") from None
+        except phone_shortcuts.ShortcutUnavailable:
+            raise HTTPException(503, "Native Shortcuts is unavailable on the Mac.") from None
+        finally:
+            try:
+                await asyncio.to_thread(audit.record, "shortcut_run", {"id": body.id}, "medium",
+                                        ok, (time.monotonic() - start) * 1000, "phone")
+            except OSError:
+                raise HTTPException(503, "Audit write failed. Check the Mac before retrying.") from None
 
 
 @app.get("/api/phone/audit", dependencies=[Depends(_pair)])

@@ -5,6 +5,7 @@ let conversations = [], active = null;
 let appCatalog = null, catalogGeneration = 0;
 let activeBundle = "", appTimer = null, appPollVersion = 0;
 let activity = [], activityVersion = 0, auditPage = 1, auditVersion = 0;
+let shortcutsVersion = 0, shortcutRunning = false;
 const status = text => { by(paired ? "status" : "pair-status").textContent = text; };
 const log = by("messages");
 const controls = document.querySelectorAll("[data-panel]");
@@ -15,6 +16,7 @@ for (const button of controls) button.addEventListener("click", () => {
     by(item.dataset.panel).hidden = !selected;
   }
   if (button.dataset.panel === "apps-panel") loadAppCatalog();
+  if (button.dataset.panel === "shortcuts-panel") loadShortcuts();
 });
 
 const appIconURLs = new Map();
@@ -262,6 +264,80 @@ async function api(path, body, signal) {
   return response;
 }
 
+function resetShortcuts() {
+  const choice = by("shortcut-choice");
+  choice.replaceChildren(new Option("Choose a shortcut", ""));
+  choice.disabled = true;
+  by("run-shortcut").disabled = true;
+  by("shortcuts-status").textContent = "";
+}
+
+async function loadShortcuts() {
+  if (!paired || shortcutRunning) return;
+  const owner = token, request = ++shortcutsVersion;
+  const label = by("shortcuts-status");
+  resetShortcuts();
+  label.textContent = "Loading approved shortcuts…";
+  try {
+    const result = await (await api("shortcuts")).json();
+    if (!paired || token !== owner || request !== shortcutsVersion) return;
+    if (!result.shortcuts?.length) {
+      label.textContent = "No shortcuts are approved on this Mac.";
+      return;
+    }
+    if (!result.available) {
+      label.textContent = "Native Shortcuts is unavailable on this Mac.";
+      return;
+    }
+    const choice = by("shortcut-choice");
+    for (const item of result.shortcuts) choice.add(new Option(item.name, item.id));
+    choice.disabled = false;
+    label.textContent = "";
+  } catch (error) {
+    if (paired && token === owner && request === shortcutsVersion) label.textContent = error.message;
+  }
+}
+
+by("shortcut-choice").addEventListener("change", () => {
+  by("run-shortcut").disabled = !by("shortcut-choice").value || shortcutRunning;
+});
+
+by("run-shortcut").addEventListener("click", async event => {
+  const choice = by("shortcut-choice"), run = by("run-shortcut");
+  const id = choice.value, owner = token, request = shortcutsVersion, label = by("shortcuts-status");
+  if (!event.isTrusted || !paired || shortcutRunning || !/^[a-f0-9]{32}$/.test(id)) return;
+  shortcutRunning = true;
+  choice.disabled = run.disabled = true;
+  label.textContent = "Running on the Mac…";
+  try {
+    const response = await fetch("/api/phone/shortcuts/run", {
+      method: "POST", cache: "no-store",
+      headers: {
+        Authorization: "Bearer " + owner, "Content-Type": "application/json",
+        "X-MacAgent-Intent": "run-shortcut",
+      },
+      body: JSON.stringify({id}),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!paired || token !== owner || request !== shortcutsVersion) return;
+    setConnection(response.status !== 401);
+    label.textContent = response.ok && data.ok === true
+      ? "Completed on the Mac."
+      : typeof data.detail === "string" ? data.detail : "Shortcut could not complete.";
+  } catch {
+    if (paired && token === owner && request === shortcutsVersion) {
+      label.textContent = "Connection lost. Check the Mac before retrying.";
+      setConnection(false);
+    }
+  } finally {
+    if (paired && token === owner && request === shortcutsVersion) {
+      shortcutRunning = false;
+      choice.disabled = false;
+      run.disabled = !choice.value;
+    }
+  }
+});
+
 function setConnection(connected) {
   const node = by("connection");
   node.dataset.state = connected ? "connected" : "disconnected";
@@ -365,6 +441,9 @@ function disconnect() {
   activity = [];
   ++activityVersion;
   ++auditVersion;
+  ++shortcutsVersion;
+  shortcutRunning = false;
+  resetShortcuts();
   auditPage = 1;
   by("activity-list").replaceChildren();
   by("activity-filter").value = "";

@@ -32,6 +32,7 @@
     <nav aria-label="MacAgent views">
       <button type="button" data-panel="chat-panel" aria-pressed="true" aria-controls="chat-panel">Chat</button>
       <button type="button" data-panel="apps-panel" aria-pressed="false" aria-controls="apps-panel">Apps</button>
+      <button type="button" data-panel="shortcuts-panel" aria-pressed="false" aria-controls="shortcuts-panel">Shortcuts</button>
     </nav>
     <p id="status" class="hint" role="status"></p>
     <section id="chat-panel" aria-label="Chat">
@@ -59,6 +60,14 @@
         <div id="active-actions" aria-label="Quick actions"></div>
         <p id="action-result" class="hint" role="status"></p>
       </section>
+    </section>
+    <section id="shortcuts-panel" aria-labelledby="shortcuts-title" hidden>
+      <h2 id="shortcuts-title">Shortcuts on this Mac</h2>
+      <p class="hint">Only shortcuts approved on the Mac appear here. Nothing runs until you tap Run on Mac.</p>
+      <label for="shortcut-choice">Approved shortcut</label>
+      <select id="shortcut-choice" disabled><option value="">Choose a shortcut</option></select>
+      <button id="run-shortcut" type="button" disabled>Run on Mac</button>
+      <p id="shortcuts-status" class="hint" role="status" aria-live="polite"></p>
     </section>
   </div>
 </main>
