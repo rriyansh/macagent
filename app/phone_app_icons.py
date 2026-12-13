@@ -78,9 +78,23 @@ def valid_png(data: bytes) -> bool:
 
 
 def _icon_files(metadata: dict):
+    # Some apps only describe their icon in the primary-icon dictionary.
+    # Keep the same restricted filename policy for every candidate.
+    candidates = [metadata.get("CFBundleIconFile"), metadata.get("CFBundleIconName")]
+    declared = metadata.get("CFBundleIcons")
+    if isinstance(declared, dict):
+        primary = declared.get("CFBundlePrimaryIcon")
+        if isinstance(primary, dict):
+            candidates.extend((primary.get("CFBundleIconFile"), primary.get("CFBundleIconName")))
+            files = primary.get("CFBundleIconFiles")
+            if isinstance(files, list):
+                candidates.extend(files[:16])
+    candidates.append("AppIcon.icns")
     found = set()
-    for candidate in (metadata.get("CFBundleIconFile"), metadata.get("CFBundleIconName"), "AppIcon.icns"):
+    for candidate in candidates:
         if not isinstance(candidate, str) or not 1 <= len(candidate) <= 124:
+            continue
+        if candidate.lower().endswith((".png", ".jpg", ".jpeg", ".pdf", ".heic")):
             continue
         if not candidate.lower().endswith(".icns"):
             candidate += ".icns"

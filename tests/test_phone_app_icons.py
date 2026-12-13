@@ -108,3 +108,16 @@ def test_icon_cache_ttl_and_authenticated_endpoint(monkeypatch, tmp_path):
     assert client.get("/api/phone/icon/unknown.bundle", headers=AUTH).content == icons.PLACEHOLDER_PNG
     assert client.get("/api/phone/icon/bad_identifier", headers=AUTH).status_code == 400
     assert client.post("/api/phone/open", headers=AUTH, json={"bundle":"com.example.Studio"}).status_code == 403
+
+
+def test_extracts_nested_primary_icon_preserving_file_safety(tmp_path):
+    location, resources = write_app(tmp_path, ("Studio.app",))
+    plist = resources.parent / "Info.plist"
+    metadata = plistlib.loads(plist.read_bytes())
+    metadata.pop("CFBundleIconFile")
+    metadata["CFBundleIcons"] = {"CFBundlePrimaryIcon": {
+        "CFBundleIconFiles": ["../../private", "touch.png", "Studio"],
+    }}
+    plist.write_bytes(plistlib.dumps(metadata))
+    assert list(icons._icon_files(metadata)) == ["Studio.icns", "AppIcon.icns"]
+    assert icons._read_icns("com.example.Studio", location) == b"icns\0\0\0\x0ctest"
