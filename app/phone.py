@@ -20,6 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
 from .config import ROOT, settings
+from .llm import ollama
 from .phone_app_catalog import local_app_catalog
 from . import audit, phone_actions, phone_activity, phone_clipboard, phone_quick, phone_shortcuts, phone_health, phone_notifications
 from .phone_app_icons import phone_app_icon
@@ -551,8 +552,8 @@ async def _text_stream(body: PhoneChat):
     if backend == "ollama":
         url = f"{OLLAMA_BASE}/api/chat"
         payload = {"model": body.model or settings.ollama_fast_model, "messages": messages, "stream": True,
-                   "keep_alive": settings.ollama_keep_alive, "think": False,
-                   "options": {"num_ctx": 4096, "num_predict": 512}}
+                   "keep_alive": ollama.keep_alive(), "think": False,
+                   "options": ollama.generation_options(512)}
     elif backend == "nvidia":
         key, model = os.getenv("NVIDIA_API_KEY"), os.getenv("NVIDIA_MODEL")
         if not key or not model:

@@ -68,7 +68,11 @@ if ! curl -sf "$OLLAMA_URL/api/tags" >/dev/null 2>&1; then
     0|false|no) FLASH_ATTENTION=0 ;;
     *) FLASH_ATTENTION=1 ;;
   esac
-  OLLAMA_FLASH_ATTENTION="$FLASH_ATTENTION" OLLAMA_NUM_PARALLEL=1 OLLAMA_MAX_LOADED_MODELS=1 \
+  case "$(cfg OLLAMA_WARM_REASONING)" in
+    1|true|yes) LOADED_MODELS=2 ;;
+    *) LOADED_MODELS=1 ;;
+  esac
+  OLLAMA_FLASH_ATTENTION="$FLASH_ATTENTION" OLLAMA_NUM_PARALLEL=1 OLLAMA_MAX_LOADED_MODELS="$LOADED_MODELS" \
     nohup ollama serve >logs/ollama.log 2>&1 &
   for _ in $(seq 1 40); do curl -sf "$OLLAMA_URL/api/tags" >/dev/null 2>&1 && break; sleep 1; done
 fi

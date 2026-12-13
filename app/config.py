@@ -47,7 +47,7 @@ class Settings:
     ollama_reasoning_model: str = "qwen3:4b"
     ollama_fallback_model: str = "llama3.2:3b"
     ollama_temperature: float = 0.0
-    ollama_keep_alive: str = "30m"
+    ollama_keep_alive: str = "-1"
     ollama_base_url: str = "http://localhost:11434"
     max_history_turns: int = 8
     enable_mcp: bool = False
@@ -55,6 +55,7 @@ class Settings:
     ollama_flash_attn: bool = True
     ollama_num_keep: int = 512
     ollama_warmup: bool = True
+    ollama_warm_reasoning: bool = False
 
     @property
     def downloads(self) -> Path:
@@ -101,13 +102,14 @@ def load() -> Settings:
         ollama_reasoning_model=_env("OLLAMA_REASONING_MODEL", "qwen3:4b"),
         ollama_fallback_model=_env("OLLAMA_FALLBACK_MODEL", "llama3.2:3b"),
         ollama_temperature=float(_env("OLLAMA_TEMPERATURE", "0")),
-        ollama_keep_alive=_env("OLLAMA_KEEP_ALIVE", "30m"),
+        ollama_keep_alive=_env("OLLAMA_KEEP_ALIVE", "-1"),
         ollama_base_url=_env("OLLAMA_BASE_URL", "http://localhost:11434"),
         max_history_turns=int(_env("MAX_HISTORY_TURNS", "8")),
         enable_mcp=_env("ENABLE_MCP", "false").lower() in {"1", "true", "yes"},
         ollama_num_batch=int(_env("OLLAMA_NUM_BATCH", "1024")),
         ollama_flash_attn=_env("OLLAMA_FLASH_ATTN", "true").lower() in {"1", "true", "yes"},
         ollama_num_keep=int(_env("OLLAMA_NUM_KEEP", "512")),
+        ollama_warm_reasoning=_env("OLLAMA_WARM_REASONING", "false").lower() in {"1", "true", "yes"},
         ollama_warmup=_env("OLLAMA_WARMUP", "true").lower() in {"1", "true", "yes"},
     )
 

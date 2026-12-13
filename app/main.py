@@ -20,7 +20,7 @@ from .agent import Agent, SessionStore
 from .config import ROOT, settings
 from .llm import ollama, classify_intent
 from .mcp_bridge import mcp_bridge
-from .ollama_readiness import WARM_LIMIT_MS, WarmResult, local_model_status, warm_fast_model
+from .ollama_readiness import WARM_LIMIT_MS, WarmResult, local_model_status, warm_fast_model, warm_model
 from .safety import ToolError, resolve_confirmation, resolve_safe
 from .tools.browser import BROWSER
 
@@ -110,13 +110,20 @@ _warm_task: asyncio.Task | None = None
 _warm_result = WarmResult("not_run")
 
 
+def _log_warm(model: str, result: WarmResult) -> None:
+    model = "".join(c for c in model if c.isprintable())
+    timing = f" in {result.latency_ms:.1f}ms" if result.latency_ms is not None else ""
+    print(f"Model warm: {model}{timing} ({result.status})", flush=True)
+
+
 async def _background_warm() -> None:
     global _warm_result
     try:
         _warm_result = await warm_fast_model()
-        if _warm_result.latency_ms is not None:
-            model = str(settings.ollama_fast_model).replace("\n", "").replace("\r", "")
-            print(f"Model warm: {model} in {_warm_result.latency_ms:.1f}ms ({_warm_result.status})", flush=True)
+        _log_warm(settings.ollama_fast_model, _warm_result)
+        reasoning = settings.ollama_reasoning_model
+        if settings.ollama_warm_reasoning and reasoning != settings.ollama_fast_model:
+            _log_warm(reasoning, await warm_model(reasoning))
     except asyncio.CancelledError:
         _warm_result = WarmResult("cancelled")
         raise
@@ -234,7 +241,8 @@ async def health_ready() -> dict[str, object]:
     warm = _warm_result
     checks.update(
         ollama=installed, ollama_reachable=ollama_reachable, models=models,
-        warm_status=warm.status, warm_latency_ms=warm.latency_ms, warm_target_ms=WARM_LIMIT_MS,
+        warm_status=warm.status, warm_latency_ms=warm.latency_ms, model_warm_ms=warm.latency_ms,
+        warm_target_ms=WARM_LIMIT_MS,
     )
     ready = installed and checks["disk_ok"] and checks["audit_log_writable"]
     if not ready:

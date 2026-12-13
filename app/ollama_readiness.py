@@ -89,13 +89,16 @@ async def local_model_status() -> tuple[bool, dict[str, bool]]:
 
 
 async def warm_fast_model() -> WarmResult:
+    return await warm_model(settings.ollama_fast_model)
+
+
+async def warm_model(model: str) -> WarmResult:
     origin = _local_origin()
     if not origin:
         return WarmResult("skipped_non_loopback")
     keep_alive = ollama.keep_alive()
     if keep_alive == 0 or keep_alive in {"0s", "0m", "0h"}:
         return WarmResult("disabled_keep_alive")
-    model = settings.ollama_fast_model
     try:
         async with asyncio.timeout(30), _client(origin, 30) as client:
             if not _installed(model, await _tags(client)):

@@ -233,3 +233,12 @@ or use HTTP proxy environment variables. If your server requires an Origin,
 set `MCP_HTTP_ORIGIN` and add its exact value to the comma-separated
 `ALLOWED_ORIGINS`. The client will not replay a negotiated session with a
 different bearer. Restart the app when rotating the MCP credential.
+
+To warm a *distinct* second model, set `OLLAMA_WARM_REASONING=true` and
+`OLLAMA_REASONING_MODEL=<installed local tag>`. Leave it off on
+memory-constrained Macs. If Ollama is already running, configure
+`OLLAMA_MAX_LOADED_MODELS=2` on the Ollama service and restart it; the app
+cannot guarantee that both models will fit or stay resident. Flash
+Attention is the Ollama service setting `OLLAMA_FLASH_ATTENTION=1`, not a
+chat option. `checks.model_warm_ms` reports the fast-model probe, not
+user-perceived first-token latency after idle.

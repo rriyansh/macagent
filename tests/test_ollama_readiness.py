@@ -139,3 +139,30 @@ def test_readiness_tag_list_excludes_cloud_and_remote_aliases(monkeypatch):
     monkeypatch.setattr(ollama_readiness, "_json", response)
     import asyncio
     assert asyncio.run(ollama_readiness._tags(None)) == {"qwen3:4b"}
+
+
+def test_optional_reasoning_warm_is_distinct_and_logged(monkeypatch, capsys):
+    monkeypatch.setattr(main, "settings", replace(
+        main.settings, ollama_warm_reasoning=True,
+        ollama_fast_model="qwen3:4b", ollama_reasoning_model="qwen3:8b",
+    ))
+    monkeypatch.setattr(main, "warm_fast_model", AsyncMock(return_value=readiness.WarmResult("ready", 123.0)))
+    second = AsyncMock(return_value=readiness.WarmResult("ready", 456.0))
+    monkeypatch.setattr(main, "warm_model", second)
+    asyncio.run(main._background_warm())
+    second.assert_awaited_once_with("qwen3:8b")
+    assert capsys.readouterr().out.splitlines() == [
+        "Model warm: qwen3:4b in 123.0ms (ready)",
+        "Model warm: qwen3:8b in 456.0ms (ready)",
+    ]
+
+
+def test_generation_defaults_and_context_buckets(monkeypatch):
+    monkeypatch.setattr(llm, "settings", replace(
+        llm.settings, num_ctx=3584, ollama_keep_alive="-1",
+        ollama_num_batch=1024, ollama_num_keep=512, ollama_temperature=0,
+    ))
+    options = llm.ollama.generation_options(512)
+    assert options["num_ctx"] == 4096 and options["num_predict"] == 512
+    assert options["num_batch"] == 1024 and options["num_keep"] == 512
+    assert options["temperature"] == 0 and llm.ollama.keep_alive() == -1
