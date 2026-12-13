@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .config import ROOT, settings
 from .phone_app_catalog import local_app_catalog
-from . import audit, phone_actions, phone_activity, phone_clipboard, phone_shortcuts
+from . import audit, phone_actions, phone_activity, phone_clipboard, phone_quick, phone_shortcuts
 from .phone_app_icons import phone_app_icon
 from .phone_files import PREVIEW_TYPES, components, list_folder, open_directory
 from .phone_status import running as native_app_running
@@ -113,6 +113,12 @@ class AppOpen(BaseModel):
     bundle: str = Field(min_length=3, max_length=140)
 
 
+class QuickAction(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: str = Field(pattern=r"^[a-z-]{1,30}$")
+    confirmed: bool = False
+
+
 class AppAction(BaseModel):
     model_config = ConfigDict(extra="forbid")
     bundle: str = Field(min_length=3, max_length=140)
@@ -160,6 +166,34 @@ async def phone_app_status(bundle: str = Query(min_length=3, max_length=140)):
     if sys.platform != "darwin":
         return {"bundle": bundle, "running": None}
     return {"bundle": bundle, "running": await native_app_running(bundle)}
+
+
+@app.get("/api/phone/quick-actions", dependencies=[Depends(_pair)])
+async def phone_quick_catalog():
+    return {"actions": phone_quick.definitions() if sys.platform == "darwin" else []}
+
+
+@app.post("/api/phone/quick-actions", dependencies=[Depends(_pair)])
+async def phone_quick_run(body: QuickAction):
+    selected = next((item for item in phone_quick.definitions() if item["id"] == body.action), None)
+    if not selected:
+        raise HTTPException(404, "Unknown quick action.")
+    if sys.platform != "darwin":
+        raise HTTPException(501, "Quick actions require macOS.")
+    if selected["confirmation"] and not body.confirmed:
+        raise HTTPException(409, "Confirm before putting the Mac to sleep.")
+    started = time.monotonic()
+    ok = False
+    try:
+        ok, message = await phone_quick.run(body.action)
+        return {"ok": ok, "message": message}
+    finally:
+        try:
+            await asyncio.to_thread(audit.record, "quick_" + body.action.replace("-", "_"),
+                                    {}, "medium" if selected["confirmation"] else "low",
+                                    ok, (time.monotonic() - started) * 1000, "phone")
+        except OSError:
+            pass
 
 
 @app.get("/api/phone/actions", dependencies=[Depends(_pair)])

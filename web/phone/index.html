@@ -35,6 +35,12 @@
       <button type="button" data-panel="shortcuts-panel" aria-pressed="false" aria-controls="shortcuts-panel">Shortcuts</button>
     </nav>
     <p id="status" class="hint" role="status"></p>
+    <section id="quick-panel" aria-labelledby="quick-title" hidden>
+      <h2 id="quick-title">Quick actions</h2>
+      <p id="quick-result" class="hint" role="status"></p>
+      <button type="button" id="quick-reorder" class="quiet" aria-pressed="false">Reorder</button>
+      <div id="quick-grid" class="quick-grid"></div>
+    </section>
     <section id="chat-panel" aria-label="Chat">
       <div id="messages" role="log" aria-label="Chat history" tabindex="0"></div>
       <button type="button" id="scroll-latest" class="quiet scroll-latest" hidden>Jump to latest</button>

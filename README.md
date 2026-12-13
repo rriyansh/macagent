@@ -143,6 +143,15 @@ output returned. Review the shortcut in macOS before allowing it: it runs with
 your Mac account's permissions and prior effects cannot be undone by a timeout.
 A timeout stops the CLI process, not necessarily work already delegated to macOS.
 
+**Quick actions:** The phone grid uses fixed commands rather than arbitrary tool
+names or parameters. Drag on desktop or use the Earlier/Later buttons to save
+a layout. Only card IDs are stored on the device. Put `Study Mode`, `Work Mode`,
+`Sleep Mode`, `Lock`, or `Screenshot` in `SHORTCUTS_ALLOW` to show their cards
+when corresponding macOS shortcuts exist. Each card requires an explicit
+confirmation and does not return screenshot data. Clipboard opens its private
+dialog without reading either device. Sleep disconnects the companion until
+the Mac wakes.
+
 **Apps:** The paired launcher can search installed app bundles under the Mac’s Applications, user Applications, and system Applications folders. Refresh rescans no more than once every 15 seconds. Results are bounded and omit paths; discovered apps remain blocked unless their bundle IDs are in `PHONE_APPS`. Apps elsewhere and running-process state are not included. When available, a fixed Spotlight query augments the same three roots. App icons are converted on the Mac from scoped ICNS resources, reveal no filesystem paths, and use a generic placeholder when unavailable.
 
 1. On the Mac, create a dedicated folder, such as `mkdir -p ~/MacAgentPhone`. Put only text files you want to edit from the phone there.

@@ -8,6 +8,129 @@ let activity = [], activityVersion = 0, auditPage = 1, auditVersion = 0;
 let shortcutsVersion = 0, shortcutRunning = false;
 const status = text => { by(paired ? "status" : "pair-status").textContent = text; };
 const log = by("messages");
+let quickActions = [], quickReordering = false;
+const QUICK_KEY = "macagent.quick-order.v1";
+const OPTIONAL_SHORTCUTS = ["Study Mode", "Work Mode", "Sleep Mode", "Lock", "Screenshot"];
+
+async function runQuickShortcut(action) {
+  const response = await fetch("/api/phone/shortcuts/run", {
+    method: "POST", cache: "no-store",
+    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json",
+      "X-MacAgent-Intent": "run-shortcut" },
+    body: JSON.stringify({id: action.shortcutId}),
+  });
+  if (!response.ok) throw new Error("Approved shortcut was unavailable.");
+  const result = await response.json();
+  return {message: result.ok ? "Shortcut completed." : "Shortcut did not complete."};
+}
+
+function saveQuickOrder() {
+  try { localStorage.setItem(QUICK_KEY, JSON.stringify(quickActions.map(action => action.id))); }
+  catch { /* layout works without browser storage */ }
+}
+
+function moveQuick(action, target) {
+  const from = quickActions.indexOf(action);
+  const to = typeof target === "number" ? target : quickActions.indexOf(target);
+  if (from < 0 || to < 0 || to >= quickActions.length || from === to) return;
+  quickActions.splice(from, 1);
+  quickActions.splice(to, 0, action);
+  saveQuickOrder();
+  renderQuick();
+  by("quick-grid").querySelectorAll(".quick-card")[to]?.querySelector("button")?.focus();
+}
+
+function renderQuick() {
+  const grid = by("quick-grid");
+  grid.replaceChildren();
+  for (const [index, action] of quickActions.entries()) {
+    const card = document.createElement("div");
+    card.className = "quick-card";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = action.label;
+    if (quickReordering) {
+      button.draggable = true;
+      button.className = "quiet";
+      button.addEventListener("dragstart", event => event.dataTransfer.setData("text/plain", action.id));
+      card.addEventListener("dragover", event => event.preventDefault());
+      card.addEventListener("drop", event => {
+        event.preventDefault();
+        const moved = quickActions.find(item => item.id === event.dataTransfer.getData("text/plain"));
+        if (moved) moveQuick(moved, action);
+      });
+      const moves = document.createElement("div");
+      for (const [label, delta] of [["Earlier", -1], ["Later", 1]]) {
+        const move = document.createElement("button");
+        move.type = "button"; move.className = "quiet"; move.textContent = label;
+        move.setAttribute("aria-label", label + ": " + action.label);
+        move.disabled = index + delta < 0 || index + delta >= quickActions.length;
+        move.addEventListener("click", () => moveQuick(action, index + delta));
+        moves.append(move);
+      }
+      card.append(button, moves);
+    } else {
+      button.addEventListener("click", async () => {
+        if (!paired) return;
+        const owner = token;
+        if (action.clipboard) {
+          document.getElementById(action.clipboard)?.click();
+          return;
+        }
+        const prompt = action.shortcutId ? "Run the approved shortcut “" + action.label + "” on the Mac?"
+          : "Put the Mac to sleep? This will disconnect your phone.";
+        if (action.confirmation && !window.confirm(prompt)) return;
+        button.disabled = true;
+        try {
+          const reply = action.shortcutId ? await runQuickShortcut(action)
+            : await (await api("quick-actions", {action:action.id, confirmed:action.confirmation === true})).json();
+          if (owner === token) by("quick-result").textContent = reply.message;
+        } catch (error) {
+          if (owner === token) by("quick-result").textContent = error.message;
+        } finally { button.disabled = false; }
+      });
+      card.append(button);
+    }
+    grid.append(card);
+  }
+}
+
+async function loadQuick() {
+  const owner = token;
+  const [result, shortcutResult] = await Promise.all([
+    api("quick-actions").then(response => response.json()),
+    api("shortcuts").then(response => response.json()).catch(() => ({})),
+  ]);
+  if (owner !== token || !paired) return;
+  const extra = [];
+  for (const [index, name] of OPTIONAL_SHORTCUTS.entries()) {
+    const shortcut = shortcutResult.available === true && shortcutResult.shortcuts?.find(item => item.name === name);
+    if (shortcut && /^[a-f0-9]{32}$/.test(shortcut.id))
+      extra.push({id:"shortcut-" + index, label:name, confirmation:true, shortcutId:shortcut.id});
+  }
+  const clipboardPanel = document.getElementById("open-clipboard");
+  if (clipboardPanel && !clipboardPanel.hidden)
+    extra.push({id:"clipboard",label:"Clipboard Sync",clipboard:"open-clipboard"});
+  let order = [];
+  try {
+    const saved = JSON.parse(localStorage.getItem(QUICK_KEY) || "[]");
+    if (Array.isArray(saved)) order = saved;
+  } catch { /* use default order */ }
+  quickActions = [...result.actions, ...extra].sort((a, b) => {
+    const rank = key => order.includes(key) ? order.indexOf(key) : order.length;
+    return rank(a.id) - rank(b.id);
+  });
+  by("quick-panel").hidden = !quickActions.length;
+  renderQuick();
+}
+
+by("quick-reorder").addEventListener("click", event => {
+  quickReordering = !quickReordering;
+  event.currentTarget.setAttribute("aria-pressed", String(quickReordering));
+  event.currentTarget.textContent = quickReordering ? "Done" : "Reorder";
+  renderQuick();
+});
+
 const controls = document.querySelectorAll("[data-panel]");
 for (const button of controls) button.addEventListener("click", () => {
   for (const item of controls) {
@@ -453,6 +576,13 @@ function disconnect() {
   apps = [];
   paired = false;
   document.body.dataset.paired = "false";
+  by("quick-panel").hidden = true;
+  by("quick-result").textContent = "";
+  quickActions = [];
+  quickReordering = false;
+  by("quick-reorder").setAttribute("aria-pressed", "false");
+  by("quick-reorder").textContent = "Reorder";
+  renderQuick();
   by("settings").close();
   by("history-drawer").close();
   by("disconnect-confirm").open = false;
@@ -511,6 +641,7 @@ by("pair").addEventListener("submit", async event => {
     by("provider-label").textContent = provider === "nvidia" ? "NVIDIA cloud provider" : "Local Ollama provider";
     document.querySelector('[data-panel="chat-panel"]').click();
     showModels(response.model);
+    void loadQuick().catch(() => {});
     newConversation();
     status("");
   } catch(error) { token = ""; status(error.message); }
@@ -681,7 +812,7 @@ async function loadAudit(page) {
       heading.textContent = entry.tool + " · " + (entry.result_ok ? "OK" : "Failed");
       const info = document.createElement("p");
       info.textContent = [entry.source, entry.risk_level, entry.duration_ms + " ms",
-        new Date(entry.ts).toLocaleString(), "Args SHA-256: " + entry.args_hash].join(" · ");
+        new Date(entry.ts).toLocaleString(), ...(entry.args_hash ? ["Args SHA-256: " + entry.args_hash] : [])].join(" · ");
       details.append(heading, info);
       li.append(details);
       list.append(li);

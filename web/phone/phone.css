@@ -336,3 +336,11 @@ body[data-theme="light"] #chat textarea { background: #fff9ff; }
 
 .clipboard-sheet textarea { margin-top: .45rem; }
 .clipboard-actions { display: flex; flex-wrap: wrap; gap: .45rem; }
+
+.quick-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .35rem; }
+.quick-grid .quick-card { min-width: 0; }
+.quick-grid button { width: 100%; font-size: .84rem; overflow-wrap: anywhere; }
+.quick-grid .quick-card > div { display: flex; gap: .2rem; }
+#quick-panel { margin-block: .65rem; }
+#quick-panel h2 { margin-block: .2rem; }
+#quick-reorder { margin-bottom: .35rem; }
