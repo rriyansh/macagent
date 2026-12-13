@@ -45,7 +45,8 @@ def check_writable() -> None:
 
 
 def record(tool: str, args: dict, risk: str, ok: bool, duration_ms: float, source: str, *,
-           run_id: str | None = None, layer: str | None = None) -> None:
+           run_id: str | None = None, layer: str | None = None,
+           native_app: str | None = None, native_backend: str | None = None) -> None:
     # Salt each entry to prevent guessing low-entropy tool arguments.
     # The salt and serialized arguments remain in memory only.
     payload = json.dumps(args, sort_keys=True, ensure_ascii=True, default=lambda _: None).encode()
@@ -63,6 +64,13 @@ def record(tool: str, args: dict, risk: str, ok: bool, duration_ms: float, sourc
         row["run_id"] = run_id
     if layer in {"os-api", "applescript", "web", "ax", "screenshot"}:
         row["layer"] = layer
+    if native_backend in {"macos", "mock"}:
+        row["backend"] = native_backend
+        if native_app in {"com.apple.finder", "com.apple.Notes", "com.apple.TextEdit"}:
+            row["app"] = native_app
+        ref = args.get("ref")
+        if isinstance(ref, str) and 0 < len(ref) <= 64:
+            row["ref_hash"] = hashlib.sha256(secrets.token_bytes(32) + ref.encode()).hexdigest()
     _append(row)
 
 

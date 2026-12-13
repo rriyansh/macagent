@@ -31,3 +31,8 @@ jobs:
         env:
           WORKSPACE: ${{ runner.temp }}/macagent-test-data
         run: python -m pytest -q
+      - name: Verify native interfaces with isolated test fixtures
+        env:
+          NATIVE_BACKEND: mock
+          WORKSPACE: ${{ runner.temp }}/macagent-native-test-data
+        run: python -m pytest tests/native -v

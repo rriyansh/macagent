@@ -19,6 +19,8 @@ from .config import settings
 from .llm import OllamaError, ollama
 from .mcp_bridge import NATIVE_PREFIX, mcp_bridge
 from .ollama_readiness import local_model_status
+from .native import enabled as native_enabled
+from .native.tools import NATIVE_RUN, TOOLS as NATIVE_TOOLS
 from .safety import ToolError, queue_confirmation
 from . import audit
 from .tools import TOOLS
@@ -33,7 +35,7 @@ _BLOCKED_AGENT_TOOLS = {"run_command", "run_applescript", "type_text", "hotkey",
 _READ_TOOLS = {
     "list_dir", "search_files", "read_file", "summarize_file", "summarize_folder",
     "list_apps", "list_apps_json", "get_running_apps", "app_info", "get_windows",
-    "battery_status", "system_info", "volume_get", "brightness_get", "media_now_playing",
+    "ax_snapshot", "battery_status", "system_info", "volume_get", "brightness_get", "media_now_playing",
     "cpu_memory_top", "disk_usage_breakdown", "network_status", "git_status", "git_log",
 }
 _POLICY = (
@@ -359,6 +361,7 @@ async def _record_tool(name: str, args: dict, risk: str, result: str, started: f
 async def _execute(tool: Tool, args: dict[str, Any]) -> str:
     started = time.monotonic()
     result = "ERROR: tool was cancelled"
+    native_token = NATIVE_RUN.set(_RUN_ID.get())
     try:
         result = await asyncio.wait_for(tool.run(args), settings.tool_timeout)
     except ToolError as exc:
@@ -368,7 +371,9 @@ async def _execute(tool: Tool, args: dict[str, Any]) -> str:
     except Exception as exc:
         result = f"ERROR: {type(exc).__name__}: {exc}"
     finally:
-        await _record_tool(tool.name, args, tool.risk_level, result, started)
+        NATIVE_RUN.reset(native_token)
+        if tool.name not in NATIVE_TOOLS:
+            await _record_tool(tool.name, args, tool.risk_level, result, started)
     return result
 
 
@@ -428,7 +433,9 @@ async def _execute_parallel(
             # delete_path validates/resolves its target before creating its own
             # approval. Other actions bind a private copy of the validated arguments.
             if tool.name != "delete_path":
-                pending = queue_confirmation(f"Execute {tool.name}?",
+                description = ("Insert text into TextEdit? Approve and switch to the same document within 5 seconds."
+                               if tool.name == "ax_type" else f"Execute {tool.name}?")
+                pending = queue_confirmation(description,
                                              lambda: with_run(lambda: _execute(tool, args)), asynchronous=True)
                 return call.call_id or call.name, call.name, pending, args
         obs = await _execute(tool, args)
@@ -490,6 +497,8 @@ class Agent:
         tool_counts = {"succeeded": 0, "failed": 0, "awaiting approval": 0}
         empty_retries = bad_format = 0
         tools_map = {t.name: t for t in TOOLS.values() if t.name not in _BLOCKED_AGENT_TOOLS}
+        if native_enabled():
+            tools_map.update(NATIVE_TOOLS)
         native = self.native
         seen_ids: set[str] = set()
         remaining = min(MAX_TOOL_CALLS, settings.agent_max_tool_calls)

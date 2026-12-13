@@ -287,3 +287,14 @@ A proposal ends the model turn; approving executes that one action, not an
 automatic replay of the run. Raw shell, arbitrary AppleScript and
 keyboard injection are not available to the desktop chat model. Phone
 permissions and controls are unchanged.
+
+### Native Mac features (experimental, off by default)
+
+F24 adds scoped desktop Accessibility tools and a read-only phone preview
+for a single, locally approved Finder, Notes, or TextEdit window over the
+existing private Tailscale Serve connection. It does not provide general
+remote desktop access, phone input, browser login takeover, or access
+to password managers. No personal browser profile is used. Linux tests
+use mocks; runtime never substitutes a mock, and native behavior is
+**not yet verified on a real Mac**. Follow the [Mac verification
+checklist](docs/native-mac-verification.md) before enabling it.

@@ -25,6 +25,7 @@
     <header class="header">
       <div><h1>Mac Agent</h1><p class="connection-status" id="connection" role="status">Connected</p></div>
       <div class="top-actions">
+        <button type="button" id="open-native-view" class="quiet" hidden>Live App View</button>
         <button type="button" id="open-clipboard" class="quiet" aria-haspopup="dialog" hidden>Clipboard</button>
 
         <button type="button" id="open-notifications" class="quiet" aria-label="Notifications" aria-haspopup="dialog" title="Notifications">
@@ -147,5 +148,15 @@
   <ul id="notifications-list" aria-label="Recent MacAgent actions"></ul>
   <button id="notifications-retry" class="quiet" type="button" hidden>Reconnect</button>
 </dialog>
+<dialog id="native-view" class="settings-sheet" aria-labelledby="native-view-title">
+  <div class="dialog-header"><h2 id="native-view-title">Live App View</h2>
+    <form method="dialog"><button type="submit" class="quiet">Close</button></form></div>
+  <p>Approve a non-sensitive window on your Mac first. This view cannot send clicks or keys.</p>
+  <label>Approved app <select id="native-view-app"></select></label>
+  <button id="native-view-start" type="button">Start preview</button>
+  <p id="native-view-status" role="status"></p>
+  <div class="native-preview-stage"><img id="native-view-image" alt="Live approved Mac window" hidden></div>
+</dialog>
+<script src="/phone-static/native-view.js" defer></script>
 </body>
 </html>

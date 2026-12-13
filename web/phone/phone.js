@@ -644,6 +644,7 @@ clipboardCopy.addEventListener("click", async () => {
 window.addEventListener("pagehide", closeClipboardPanel);
 
 function disconnect() {
+  window.dispatchEvent(new Event("macagent:native-disconnect"));
   closeClipboardPanel();
   clipboardTrigger.hidden = true;
 
@@ -844,6 +845,7 @@ by("pair").addEventListener("submit", async event => {
     const registered = await (await api("apps")).json();
     apps = Array.isArray(registered.apps) ? registered.apps : [];
     provider = response.provider;
+    window.dispatchEvent(new CustomEvent("macagent:native-pair", {detail:response.native_preview_apps}));
     showApps();
     by("token").value = "";
     paired = true;

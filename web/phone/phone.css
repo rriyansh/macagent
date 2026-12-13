@@ -276,3 +276,6 @@ dialog.settings-sheet::backdrop, dialog.history-sheet::backdrop { background: rg
 .app-catalog-list li { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: .55rem; margin-block: .35rem; }
 .app-catalog-list li:hover { border-color: var(--ink); }
 .catalog-icon img { filter: grayscale(1); }
+
+.native-preview-stage { aspect-ratio: 16/9; width: 100%; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-sm); overflow: hidden; }
+.native-preview-stage img { width: 100%; height: 100%; display: block; object-fit: contain; }

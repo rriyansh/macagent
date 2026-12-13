@@ -20,6 +20,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
 from .config import ROOT, settings
+from . import native
+from .native import share as native_share, stream as native_stream
 from .llm import ollama
 from .phone_app_catalog import local_app_catalog
 from . import audit, phone_actions, phone_activity, phone_clipboard, phone_quick, phone_shortcuts, phone_health, phone_notifications
@@ -699,8 +701,16 @@ async def phone_health_stream(request: Request) -> StreamingResponse:
 
 
 @app.get("/api/phone/status", dependencies=[Depends(_pair)])
-async def phone_status():
+async def phone_status(request: Request):
     status = {"provider": _phone_provider()}
+    if native.enabled() and _native_tailscale(request):
+        try:
+            backend = native.get_backend()
+            if backend.name == "macos":
+                status["native_preview_apps"] = [bundle for bundle in native.APPS.values()
+                                                 if bundle in _apps() and _allows_native(bundle)]
+        except native.NativeError:
+            pass
     if phone_clipboard.enabled():
         status["clipboard_enabled"] = True
     return status
@@ -745,6 +755,94 @@ async def phone_chat(body: PhoneChat):
         yield event(type="done")
 
     return StreamingResponse(stream(), media_type="text/event-stream", headers={"X-Accel-Buffering": "no"})
+
+
+def _allows_native(bundle: str) -> bool:
+    try:
+        return native.allowed_bundle(bundle) == bundle
+    except native.NativeError:
+        return False
+
+
+def _native_tailscale(request: Request) -> bool:
+    origin = os.getenv("NATIVE_TAILSCALE_ORIGIN", "").strip().rstrip("/")
+    login = os.getenv("NATIVE_TAILSCALE_USER", "").strip()
+    try:
+        expect = urlsplit(origin)
+        valid = (expect.scheme == "https" and expect.hostname is not None
+                 and expect.hostname.endswith(".ts.net") and expect.username is None
+                 and not expect.path and not expect.query and not expect.fragment
+                 and origin == f"{request.url.scheme}://{request.url.netloc}")
+    except ValueError:
+        return False
+    user = request.headers.get("tailscale-user-login", "")
+    return (valid and bool(login) and hmac.compare_digest(user.encode(), login.encode())
+            and request.headers.get("origin", origin) == origin
+            and request.headers.get("sec-fetch-site", "none") in {"none", "same-origin", ""})
+
+
+def _native_error(error: native.NativeError) -> HTTPException:
+    if error.code == "native_app_not_allowed":
+        status = 403
+    elif error.code == "native_window_not_approved":
+        status = 409
+    else:
+        status = 503
+    detail = {"error": error.code}
+    if error.action:
+        detail["action"] = error.action
+    return HTTPException(status, detail)
+
+
+NATIVE_STREAM_SLOT = asyncio.Semaphore(1)
+
+
+@app.get("/api/native/stream", dependencies=[Depends(_pair)])
+async def native_window_stream(request: Request, app: str = Query(min_length=1, max_length=80)):
+    if not native.enabled():
+        raise _native_error(native.NativeError("native_disabled"))
+    if not _native_tailscale(request):
+        raise HTTPException(403, "Tailscale pairing required")
+    try:
+        bundle = native.allowed_bundle(app)
+        if bundle not in _apps():
+            raise native.NativeError("native_app_not_allowed")
+        backend = native.get_backend()
+        native_share.read(bundle)
+    except native.NativeError as exc:
+        raise _native_error(exc) from None
+    if NATIVE_STREAM_SLOT.locked():
+        raise HTTPException(409, "A native preview is already open.")
+    await NATIVE_STREAM_SLOT.acquire()
+
+    async def connected() -> bool:
+        if not native.enabled() or not _native_tailscale(request) or bundle not in _apps():
+            return False
+        try:
+            _pair(request)
+            if native.allowed_bundle(app) != bundle:
+                return False
+        except (HTTPException, native.NativeError):
+            return False
+        return not await request.is_disconnected()
+
+    async def events():
+        try:
+            async for frame in native_stream.frames(backend, lambda: native_share.read(bundle), connected):
+                yield frame
+        except native.NativeError as exc:
+            # No credentials, app titles, element values, or raw captures in these events.
+            if exc.code in {"native_paused", "native_window_changed", "native_tree_incomplete"}:
+                try:
+                    await asyncio.to_thread(native_share.revoke)
+                except (OSError, native.NativeError):
+                    pass
+            yield native_stream.event("paused", {"reason": exc.code})
+        finally:
+            NATIVE_STREAM_SLOT.release()
+
+    return StreamingResponse(events(), media_type="text/event-stream",
+                             headers={"X-Accel-Buffering": "no"})
 
 
 def _web_root():
