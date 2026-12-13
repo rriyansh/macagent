@@ -90,6 +90,8 @@ separate opt-in and enough RAM.
 
    ```dotenv
    PHONE_APPS=com.apple.Notes,com.apple.Safari
+   # Opt in to launch apps discovered in the standard macOS Applications folders.
+   PHONE_LAUNCH_DISCOVERED=true
    PHONE_PROVIDER=ollama
    PHONE_CLIPBOARD_ENABLED=false
    SHORTCUTS_ALLOW=
@@ -118,7 +120,11 @@ existing clients within the configured workspace. Updates require an
 explicit review and an unchanged file revision.
 
 The Apps tab shows compact tiles with native full-color icons and refreshes while
-visible. Permissions still come from the Mac. To apply the optional launcher
+visible. With `PHONE_LAUNCH_DISCOVERED=true`, the paired phone can launch discovered apps
+under `/Applications`, `~/Applications` and `/System/Applications` (including system utilities)
+without updating bundle IDs when apps are installed. Use **Refresh apps** after installing a new app;
+the existing short refresh cooldown still applies. Launch-only access does not add menu actions,
+native preview, or app data access. To use a narrower list, leave discovery launch off and apply the optional launcher
 preset to matching installed apps, run this from the repo and restart the phone
 companion:
 
@@ -179,8 +185,7 @@ permissions, real hardware, or your tailnet.
 - **Phone won’t pair:** use the Serve HTTPS URL, the phone token, and a
   device signed into the intended tailnet. Don’t change either bind host
   to a LAN or public address to work around pairing.
-- **App shown but blocked:** verify the exact bundle ID in `PHONE_APPS`.
-  Discovery is not approval.
+- **App shown but blocked:** enable `PHONE_LAUNCH_DISCOVERED` locally and restart the phone service, or add the exact bundle ID to `PHONE_LAUNCH_APPS`. An app outside the trusted roots is never auto-allowed.
 - **Preview ends or won’t start:** check the local window approval,
   Mac permissions, and Tailscale identity. Close other windows for the
   selected app. Never enable broader capture as a workaround.

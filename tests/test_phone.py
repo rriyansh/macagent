@@ -235,3 +235,60 @@ def test_provider_frames_keep_split_utf8_and_cap_unterminated_lines():
             raise AssertionError("An oversized frame was accepted")
 
     asyncio.run(check())
+
+
+def test_discovered_launch_opt_in_is_path_bound_and_launch_only(monkeypatch, tmp_path):
+    import plistlib
+    from app import phone_app_catalog as catalog
+
+    api, _ = client_for(monkeypatch, tmp_path)
+    monkeypatch.setattr(phone.sys, "platform", "darwin")
+    monkeypatch.delenv("PHONE_LAUNCH_DISCOVERED", raising=False)
+    monkeypatch.setenv("PHONE_LAUNCH_APPS", "")
+    roots = (tmp_path / "Applications",)
+    location = roots[0] / "Example.app"
+    (location / "Contents").mkdir(parents=True)
+    metadata = location / "Contents" / "Info.plist"
+    bundle = "com.example.NewApp"
+    metadata.write_bytes(plistlib.dumps({"CFBundleIdentifier": bundle, "CFBundleName": "Example"}))
+    monkeypatch.setattr(catalog, "roots", lambda: roots)
+    monkeypatch.setattr(catalog, "_spotlight_output", lambda: b"")
+    monkeypatch.setattr(catalog, "_cache", None)
+    monkeypatch.setattr(catalog, "_locations", {})
+    monkeypatch.setattr(phone, "_native_tailscale", lambda request: True)
+    monkeypatch.setattr(phone.native, "get_backend", lambda: object())
+    monkeypatch.setattr(phone.native, "enabled", lambda: True)
+    monkeypatch.setattr(phone, "_allows_native", lambda app: True)
+    monkeypatch.setattr(phone.native, "allowed_bundle", lambda app: bundle)
+    commands = []
+
+    class OpenProcess:
+        async def wait(self):
+            return 0
+
+    async def open_app(*args, **kwargs):
+        commands.append(args)
+        return OpenProcess()
+
+    monkeypatch.setattr(phone.asyncio, "create_subprocess_exec", open_app)
+    path = "/api/phone/open"
+    payload = {"bundle": bundle}
+    assert api.post(path, headers=AUTH, json=payload).status_code == 403
+    assert not api.get("/api/phone/app-catalog", headers=AUTH).json()["apps"][0]["launchable"]
+
+    monkeypatch.setenv("PHONE_LAUNCH_DISCOVERED", "true")
+    assert api.post(path, json=payload).status_code == 401
+    assert api.post(path, headers=AUTH, json=payload).json() == {"ok": True}
+    assert commands == [("/usr/bin/open", str(location))]
+    assert bundle in api.get("/api/phone/apps", headers=AUTH).json()["apps"]
+
+    native_entry = api.get("/api/native/apps", headers=AUTH).json()["apps"][0]
+    assert native_entry["launchable"] and not native_entry["native_eligible"]
+    assert api.get("/api/native/stream", headers=AUTH, params={"app": bundle}).status_code == 403
+    assert api.post(path, headers=AUTH, json={"bundle": "com.example.Unknown"}).status_code == 403
+    assert api.post(path, headers=AUTH, json={"bundle": "/tmp/Unknown.app"}).status_code == 403
+
+    # A stale catalog record must not open a swapped or uninstalled app.
+    metadata.write_bytes(plistlib.dumps({"CFBundleIdentifier": "com.example.OtherApp"}))
+    assert api.post(path, headers=AUTH, json=payload).status_code == 403
+    assert len(commands) == 1

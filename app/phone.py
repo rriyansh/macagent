@@ -23,7 +23,7 @@ from .config import ROOT, settings
 from . import native
 from .native import share as native_share, stream as native_stream
 from .llm import ollama
-from .phone_app_catalog import local_app_catalog
+from .phone_app_catalog import app_location, bundle_metadata, local_app_catalog, open_bundle
 from . import audit, phone_actions, phone_activity, phone_clipboard, phone_quick, phone_shortcuts, phone_health, phone_notifications
 from .phone_app_icons import phone_app_icon
 from .phone_files import PREVIEW_TYPES, components, list_folder, open_directory
@@ -61,10 +61,44 @@ def _apps() -> set[str]:
     return {item.strip() for item in os.getenv("PHONE_APPS", "").split(",") if BUNDLE.fullmatch(item.strip())}
 
 
-def _launch_apps() -> set[str]:
+def _configured_launch_apps() -> set[str]:
     extra = os.getenv("PHONE_LAUNCH_APPS", "").split(",")
     return _apps() | {value for item in extra if (value := item.strip())
                       and len(value) <= 140 and BUNDLE.fullmatch(value)}
+
+
+def _discover_launch_enabled() -> bool:
+    return sys.platform == "darwin" and os.getenv("PHONE_LAUNCH_DISCOVERED", "").strip().lower() == "true"
+
+
+def _launch_apps(discovered: tuple[tuple[str, str], ...] | None = None) -> set[str]:
+    allowed = _configured_launch_apps()
+    if _discover_launch_enabled():
+        apps = local_app_catalog()[0] if discovered is None else discovered
+        allowed.update(bundle for bundle, _ in apps)
+    return allowed
+
+
+def _launch_target(bundle: str) -> tuple[str, ...] | None:
+    if not BUNDLE.fullmatch(bundle):
+        return None
+    if bundle in _configured_launch_apps():
+        return ("-b", bundle)
+    if not _discover_launch_enabled() or (location := app_location(bundle)) is None:
+        return None
+    # Recheck stale catalog entries and launch the inspected bundle, not a
+    # different Launch Services registration sharing this identifier.
+    try:
+        fd = open_bundle(location)
+        try:
+            metadata = bundle_metadata(fd)
+            if not metadata or metadata.get("CFBundleIdentifier") != bundle:
+                return None
+        finally:
+            os.close(fd)
+    except (OSError, ValueError):
+        return None
+    return (str(location.root.joinpath(*location.parts)),)
 
 
 def _workspace() -> Path:
@@ -145,13 +179,13 @@ class Edit(BaseModel):
 
 
 @app.get("/api/phone/apps", dependencies=[Depends(_pair)])
-async def phone_apps():
+def phone_apps():
     return {"apps": sorted(_launch_apps())}
 
 
 def _catalog(refresh: bool = False):
     discovered, truncated, cached = local_app_catalog(refresh=refresh)
-    allowed = _launch_apps()
+    allowed = _launch_apps(discovered)
     return {
         "available": sys.platform == "darwin",
         "cached": cached,
@@ -173,8 +207,8 @@ def phone_app_catalog_refresh():
 
 @app.get("/api/phone/app-status", dependencies=[Depends(_pair)])
 async def phone_app_status(bundle: str = Query(min_length=3, max_length=140)):
-    if bundle not in _launch_apps():
-        raise HTTPException(403, "App not on the Mac's allowlist.")
+    if not await asyncio.to_thread(_launch_target, bundle):
+        raise HTTPException(403, "App not on the Mac's launch list.")
     if sys.platform != "darwin":
         return {"bundle": bundle, "running": None}
     return {"bundle": bundle, "running": await native_app_running(bundle)}
@@ -355,15 +389,16 @@ async def phone_open(body: AppOpen, request: Request):
     started = time.monotonic()
     result = "failed"
     try:
-        if body.bundle not in _launch_apps():
+        target = await asyncio.to_thread(_launch_target, body.bundle)
+        if target is None:
             result = "denied"
-            raise HTTPException(403, "App not on the Mac's allowlist.")
+            raise HTTPException(403, "App not on the Mac's launch list.")
         if sys.platform != "darwin":
             result = "unavailable"
             raise HTTPException(501, "Opening Mac apps requires macOS.")
         try:
             proc = await asyncio.create_subprocess_exec(
-                "/usr/bin/open", "-b", body.bundle,
+                "/usr/bin/open", *target,
                 stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
             )
         except OSError as error:
@@ -812,8 +847,9 @@ def _native_catalog(request: Request, refresh: bool = False) -> dict:
     catalogue = _catalog(refresh=refresh)
     # Discovery does not grant launch, Accessibility, or capture permission,
     # and this phone response never contains local filesystem paths.
+    scoped_apps = _apps()
     for entry in catalogue["apps"]:
-        entry["native_eligible"] = entry["launchable"] and _allows_native(entry["bundle"])
+        entry["native_eligible"] = entry["bundle"] in scoped_apps and _allows_native(entry["bundle"])
     return catalogue
 
 
