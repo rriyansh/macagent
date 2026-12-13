@@ -40,3 +40,31 @@ def test_capability_probe_is_local_and_metadata_only(monkeypatch, data, expected
 def test_no_external_or_arbitrary_model_reference():
     with pytest.raises(ValueError, match="supported"):
         ollama_model.check_tools("example.com/qwen:latest")
+
+
+def test_missing_tool_model_never_routes_to_chat_fallback(monkeypatch):
+    import asyncio
+
+    from app.llm import OllamaClient, OllamaError
+    import pytest
+
+    client = OllamaClient()
+    used = []
+    async def missing(model):
+        return False
+    async def stream(messages, tools, *, model):
+        used.append(model)
+        yield {"content": "chat"}
+    monkeypatch.setattr(client, "model_ready", missing)
+    monkeypatch.setattr(client, "chat_stream", stream)
+
+    async def run():
+        try:
+            with pytest.raises(OllamaError, match="configured tool model"):
+                await anext(client.route_and_stream([], "open Notes", [{"type": "function"}]))
+            assert not used
+            assert await anext(client.route_and_stream([], "hello")) == {"content": "chat"}
+            assert used
+        finally:
+            await client._http.aclose()
+    asyncio.run(run())

@@ -152,8 +152,10 @@ class OllamaClient:
         """Route to fast or reasoning model based on intent classification."""
         intent = classify_intent(user_message)
         model = settings.ollama_reasoning_model if intent == "reasoning" else settings.ollama_fast_model
-        # Fallback: if primary model not available, try fallback
+        # An installed chat-only fallback is not a substitute for the tool route.
         if not await self.model_ready(model):
+            if tools:
+                raise OllamaError("The configured tool model is unavailable. Run the local model readiness check.")
             model = settings.ollama_fallback_model
         async for chunk in self.chat_stream(messages, tools, model=model):
             yield chunk

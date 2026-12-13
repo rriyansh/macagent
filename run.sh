@@ -28,17 +28,11 @@ RAM_GB=$((RAM_BYTES / 1024 / 1024 / 1024))
 CHIP=$(sysctl -n machdep.cpu.brand_string 2>/dev/null || echo "unknown")
 MACOS_VER=$(sw_vers -productVersion 2>/dev/null || echo "unknown")
 echo "Mac Agent | hardware: ${CHIP} | ${RAM_GB}GB RAM | macOS ${MACOS_VER}"
-if [ "$RAM_GB" -le 8 ]; then
-  echo "Recommendation: qwen3:4b (Q4) or llama3.2:3b — safe for 8GB RAM"
-elif [ "$RAM_GB" -le 16 ]; then
-  echo "Recommendation: qwen3:8b or llama3.1:8b — fits 16GB RAM"
-else
-  echo "Recommendation: gpt-oss:20b or llama3.1:70b (Q4) — fits 32GB+ RAM"
+SUGGESTED_MODEL="$(.venv/bin/python scripts/ollama_model.py --tag-only 2>/dev/null || true)"
+if [ -n "$SUGGESTED_MODEL" ]; then
+  echo "Suggested local Qwen3 tag: $SUGGESTED_MODEL (current workload and context size affect fit)"
 fi
 echo "Configured model: $MODEL"
-if [ "$RAM_GB" -le 8 ] && [ "$MODEL" != "qwen3:4b" ] && [ "$MODEL" != "llama3.2:3b" ]; then
-  echo "WARNING: $MODEL may be too large for 8GB RAM. Consider: ollama pull qwen3:4b" >&2
-fi
 
 # --- Instant Access Token: generate on first run, print to console ---
 TOKEN_DIR="$HOME/.macagent"

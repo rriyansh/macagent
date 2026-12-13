@@ -101,9 +101,12 @@ model="$(python3 scripts/ollama_model.py --tag-only)" &&
   python3 scripts/ollama_model.py --check --model "$model"
 ```
 
-To use it on the desktop, set `OLLAMA_MODEL` to that exact tag in `.env` and
-restart `./run.sh`. The check only reads Ollama's local metadata. It confirms the
-tag advertises tool calling, not that any action ran or that all calls work.
+To use one tag for desktop startup and both routed chat modes, set
+`OLLAMA_MODEL`, `OLLAMA_FAST_MODEL` and `OLLAMA_REASONING_MODEL` to that exact
+tag in `.env`, then restart `./run.sh`. Keep an intentional existing routing
+configuration if you use different models. The check only reads Ollama's local
+metadata. It confirms the tag advertises tool calling, not that any action ran
+or that all calls work.
 The phone companion remains text-only even when you choose the same model.
 
 ## iPhone companion (private HTTPS)
