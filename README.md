@@ -112,6 +112,8 @@ separate opt-in and enough RAM.
    **`PHONE_TOKEN`**, not the desktop token. Keep the launchers running on
    the Mac. Do not enable Funnel or forward the desktop port.
 
+The Health tab pauses live updates when Safari goes into the background. Returning to the same paired Health tab resumes updates; stopping the stream or leaving the tab clears that behavior.
+
 The app catalog lists names and bundle IDs from bounded Mac application
 roots; seeing an app does not authorize opening it. Optional phone
 Shortcuts and app-event notifications use exact allowlists. The phone

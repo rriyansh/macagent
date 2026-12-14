@@ -494,11 +494,13 @@ by("run-shortcut").addEventListener("click", async event => {
 });
 
 let healthStream = null;
+let resumeHealth = false;
 const healthFields = ["cpu", "memory", "disk", "battery", "network", "ollama"];
 const mib = value => new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(value / 1024);
 
 function stopHealth(message = "Health stream stopped.", preserveValues = false) {
   const previous = healthStream;
+  resumeHealth = false;
   healthStream = null;
   previous?.abort();
   by("restart-health").textContent = "Start stream";
@@ -578,7 +580,15 @@ by("restart-health").addEventListener("click", () => {
   else void startHealth();
 });
 window.addEventListener("pagehide", () => stopHealth());
-document.addEventListener("visibilitychange", () => { if (document.hidden && healthStream) stopHealth(); });
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && healthStream) {
+    stopHealth("Health stream paused while this page is hidden.");
+    resumeHealth = true;
+  } else if (!document.hidden && resumeHealth) {
+    resumeHealth = false;
+    void startHealth();
+  }
+});
 
 function setConnection(connected) {
   const node = by("connection");

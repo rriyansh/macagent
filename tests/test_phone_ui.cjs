@@ -69,3 +69,49 @@ test("Apps search matches keywords across names and bundle IDs without requiring
   assert.deepEqual(names("notes missing"), ["No apps match your search."]);
   assert.deepEqual(names("code"), ["Visual Studio Code"]);
 });
+
+test("Health resumes after backgrounding, not after an explicit stop", () => {
+  const events = {}, nodes = {}, signals = [];
+  const listen = (type, fn) => { events[type] = fn; };
+  const document = { hidden: false, addEventListener: listen };
+  const begin = script.indexOf("let healthStream = null;");
+  const finish = script.indexOf("function setConnection(", begin);
+  assert.ok(begin >= 0 && finish > begin);
+  const state = runInNewContext(script.slice(begin, finish) + "\n({startHealth, stopHealth})", {
+    by: id => nodes[id] ||= { hidden: false, addEventListener: listen },
+    window: { addEventListener: listen }, document, paired: true, AbortController, TextDecoder,
+    api(path, body, signal) {
+      assert.equal(path, "health_stream");
+      signals.push(signal);
+      return new Promise(() => {});
+    },
+  });
+  const visibility = hidden => { document.hidden = hidden; events.visibilitychange(); };
+
+  state.startHealth();
+  visibility(true);
+  assert.equal(signals[0].aborted, true);
+  assert.equal(signals.length, 1);
+  visibility(false);
+  assert.equal(signals.length, 2);
+  assert.equal(signals[1].aborted, false);
+
+  events.click();
+  visibility(true);
+  visibility(false);
+  assert.equal(signals[1].aborted, true);
+  assert.equal(signals.length, 2);
+
+  state.startHealth();
+  visibility(true);
+  // An explicit stop while paused (e.g. leaving the page) clears resume intent.
+  state.stopHealth();
+  visibility(false);
+  assert.equal(signals.length, 3);
+
+  state.startHealth();
+  visibility(true);
+  nodes["health-panel"].hidden = true;
+  visibility(false);
+  assert.equal(signals.length, 4);
+});

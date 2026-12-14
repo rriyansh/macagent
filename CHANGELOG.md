@@ -16,6 +16,8 @@
 
 ### Phone and native preview
 
+- Resume a paused Health stream when the same paired tab becomes visible again.
+
 - Match all app search words across the display name and bundle ID, ignoring case and accents.
 
 - Ship a monochrome UI and the Mac Agent name. Add an app catalog with
