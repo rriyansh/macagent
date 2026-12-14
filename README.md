@@ -22,6 +22,8 @@ different permissions and separate pairing tokens.
 | **Experimental native tools** | Scoped desktop Accessibility actions and read-only preview of one locally approved Finder, Notes, or TextEdit window. | `NATIVE_ENABLED=false`. Linux fixture tests pass; real Mac permissions, capture, and iPhone/Tailscale behavior still need device verification. |
 | **Optional MCP** | Multiple owner-configured desktop servers, per-server tool allowlists, and loopback-only HTTP connections. | `ENABLE_MCP=false`. No inbound MCP listener or OAuth server is provided by this project. |
 
+Maintained by [Reyansh Dixit](https://github.com/rriyansh), with related projects in the [portfolio](https://iamreyansh.online/).
+
 ## Quickstart & run commands
 
 Requires macOS, Git, Python 3.12, and Ollama. Use a fresh clone, and keep
