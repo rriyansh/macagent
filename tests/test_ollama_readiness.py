@@ -166,3 +166,28 @@ def test_generation_defaults_and_context_buckets(monkeypatch):
     assert options["num_ctx"] == 4096 and options["num_predict"] == 512
     assert options["num_batch"] == 1024 and options["num_keep"] == 512
     assert options["temperature"] == 0 and llm.ollama.keep_alive() == -1
+
+
+@pytest.mark.parametrize(("running", "expected_state", "loaded"), [
+    ([{"model": "qwen3:4b"}], "ready", True),
+    ([{"name": "qwen3:8b"}], "degraded", False),
+    ([], "degraded", False),
+    ([{"name": "qwen3:4b", "remote_host": "https://example.invalid"}], "degraded", False),
+    (None, "degraded", None),
+])
+def test_ready_does_not_confuse_startup_warmth_with_loaded_model(monkeypatch, running, expected_state, loaded):
+    responses = [
+        httpx.Response(200, json={"models": [{"name": "qwen3:4b"}, {"name": "qwen3:8b"}]}),
+        httpx.Response(200, json={"models": running}),
+    ]
+    requests = local_fixture(monkeypatch, responses)
+    monkeypatch.setattr(main, "settings", readiness.settings)
+    monkeypatch.setattr(main, "_filesystem_ready", lambda: {
+        "disk_space_mb": 1024, "disk_ok": True, "audit_log_writable": True,
+    })
+    monkeypatch.setattr(main, "_warm_result", readiness.WarmResult("ready", 90))
+    result = asyncio.run(main.health_ready())
+    assert result["status"] == expected_state
+    assert result["checks"]["fast_model_loaded"] is loaded
+    assert result["checks"]["model_warm_ms"] == 90
+    assert [req.url.path for req in requests] == ["/api/tags", "/api/ps"]

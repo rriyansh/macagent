@@ -74,7 +74,7 @@ curl -fsS http://127.0.0.1:8765/api/health/ready
 
 The basic endpoint checks that FastAPI is alive. Readiness checks loopback
 Ollama, installed local tags, disk space, audit storage, and startup
-warm-up. `checks.model_warm_ms` is the warm-model probe, not a guarantee
+warm-up. A successful startup probe stays ready only while the fast model is still loaded. `checks.fast_model_loaded` is false when it was unloaded and null when unverified or the warm-up check was skipped. Readiness never reloads a model. `checks.model_warm_ms` is the historical warm-model probe, not a guarantee
 about response speed. If you switch tags, keep `OLLAMA_MODEL`,
 `OLLAMA_FAST_MODEL`, and `OLLAMA_REASONING_MODEL` aligned unless you
 intentionally install and route to different models. Turn off automatic

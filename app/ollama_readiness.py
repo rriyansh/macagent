@@ -51,8 +51,7 @@ async def _json(client: httpx.AsyncClient, method: str, route: str, **options):
     return payload
 
 
-async def _tags(client: httpx.AsyncClient) -> set[str]:
-    payload = await _json(client, "GET", "/api/tags")
+def _model_names(payload: dict) -> set[str]:
     models = payload.get("models")
     if not isinstance(models, list):
         raise ValueError("Ollama did not return a model list")
@@ -62,6 +61,10 @@ async def _tags(client: httpx.AsyncClient) -> set[str]:
         if isinstance(name := (item.get("name") or item.get("model")), str)
         and not name.casefold().endswith(("-cloud", ":cloud"))
     }
+
+
+async def _tags(client: httpx.AsyncClient) -> set[str]:
+    return _model_names(await _json(client, "GET", "/api/tags"))
 
 
 def _installed(model: str, tags: set[str]) -> bool:
@@ -86,6 +89,19 @@ async def local_model_status() -> tuple[bool, dict[str, bool]]:
         except (httpx.HTTPError, ValueError, TimeoutError):
             pass
     return False, models
+
+
+async def fast_model_loaded() -> bool | None:
+    """Check current residency without loading a model or spending tokens."""
+    origin = _local_origin()
+    if origin:
+        try:
+            async with asyncio.timeout(2), _client(origin, 2) as client:
+                current = _model_names(await _json(client, "GET", "/api/ps"))
+            return _installed(settings.ollama_fast_model, current)
+        except (httpx.HTTPError, ValueError, TimeoutError):
+            pass
+    return None
 
 
 async def warm_fast_model() -> WarmResult:

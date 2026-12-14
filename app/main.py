@@ -20,7 +20,7 @@ from .agent import Agent, SessionStore
 from .config import ROOT, settings
 from .llm import ollama, classify_intent
 from .mcp_bridge import mcp_bridge
-from .ollama_readiness import WARM_LIMIT_MS, WarmResult, local_model_status, warm_fast_model, warm_model
+from .ollama_readiness import WARM_LIMIT_MS, WarmResult, fast_model_loaded, local_model_status, warm_fast_model, warm_model
 from .safety import ToolError, resolve_confirmation, resolve_safe
 from .tools.browser import BROWSER
 
@@ -243,7 +243,9 @@ async def health_ready() -> dict[str, object]:
     )
     installed = ollama_reachable and all(models.values())
     warm = _warm_result
+    loaded = await fast_model_loaded() if installed and warm.status == "ready" else None
     checks.update(
+        fast_model_loaded=loaded,
         ollama=installed, ollama_reachable=ollama_reachable, models=models,
         warm_status=warm.status, warm_latency_ms=warm.latency_ms, model_warm_ms=warm.latency_ms,
         warm_target_ms=WARM_LIMIT_MS,
@@ -253,7 +255,7 @@ async def health_ready() -> dict[str, object]:
         status = "degraded"
     elif warm.status in {"not_run", "warming"}:
         status = "warming"
-    elif warm.status in {"ready", "disabled", "disabled_keep_alive"}:
+    elif warm.status in {"disabled", "disabled_keep_alive"} or (warm.status == "ready" and loaded is True):
         status = "ready"
     else:
         status = "degraded"
