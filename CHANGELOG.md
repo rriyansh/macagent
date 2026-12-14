@@ -16,6 +16,8 @@
 
 ### Phone and native preview
 
+- Match all app search words across the display name and bundle ID, ignoring case and accents.
+
 - Ship a monochrome UI and the Mac Agent name. Add an app catalog with
   native icons, quick actions, and optional owner-approved clipboard,
   Shortcuts, health updates, and app-event relay.

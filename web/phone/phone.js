@@ -259,9 +259,17 @@ window.addEventListener("pageshow", event => {
   if (event.persisted && paired) showApps();
 });
 
+function appSearchText(value) {
+  return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+}
+
 function showApps() {
-  const query = by("app-search").value.trim().toLowerCase();
-  const match = apps.filter(id => id.toLowerCase().includes(query));
+  const terms = appSearchText(by("app-search").value).split(/\s+/).filter(Boolean);
+  const matches = (...fields) => {
+    const searchable = fields.map(appSearchText);
+    return terms.every(term => searchable.some(field => field.includes(term)));
+  };
+  const match = apps.filter(id => matches(id));
   by("bundle").replaceChildren(...match.map(id => new Option(id, id)));
   by("apps").querySelector("button").disabled = match.length === 0;
   by("apps").hidden = appCatalog?.available === true;
@@ -273,7 +281,7 @@ function showApps() {
   const found = new Set(appCatalog.apps.map(app => app.bundle));
   const visible = [...appCatalog.apps, ...apps.filter(bundle => !found.has(bundle))
     .map(bundle => ({bundle, name:bundle, launchable:true, unverified:true}))]
-    .filter(app => app.name.toLowerCase().includes(query) || app.bundle.toLowerCase().includes(query));
+    .filter(app => matches(app.name, app.bundle));
   for (const app of visible) {
     const row = document.createElement("li");
     const info = document.createElement("div");
@@ -300,7 +308,7 @@ function showApps() {
   if (!visible.length) {
     const row = document.createElement("li");
     row.className = "catalog-empty";
-    row.textContent = query ? "No apps match your search." : "No apps found.";
+    row.textContent = terms.length ? "No apps match your search." : "No apps found.";
     list.append(row);
   }
   observeAppIcons();

@@ -27,3 +27,45 @@ test("Apps explains which Mac settings enable an app and keeps native permission
   showLaunchMode({ available: false, launch_mode: "allowlist" });
   assert.match(help.textContent, /requires macOS/);
 });
+
+test("Apps search matches keywords across names and bundle IDs without requiring accents", () => {
+  function element() {
+    return {
+      children: [],
+      value: "",
+      dataset: {},
+      append(...items) { this.children.push(...items); },
+      replaceChildren(...items) { this.children = items; },
+      setAttribute() {},
+      addEventListener() {},
+      querySelector() { return this.children[0] ||= element(); },
+    };
+  }
+  const elements = Object.fromEntries(["app-search", "bundle", "apps", "app-catalog"].map(id => [id, element()]));
+  const showAppsStart = script.indexOf("function appSearchText(");
+  assert.ok(showAppsStart >= 0);
+  const showApps = runInNewContext(script.slice(showAppsStart, start) + "\nshowApps", {
+    by: id => elements[id],
+    apps: ["com.vendor.LegacyTool"],
+    appCatalog: { available: true, apps: [
+      { name: "Visual Studio Code", bundle: "com.microsoft.VSCode", launchable: true },
+      { name: "Café Notes", bundle: "com.example.cafe", launchable: false },
+      { name: "Café Archive", bundle: "com.other.archive", launchable: false },
+    ] },
+    document: { createElement: element },
+    Option: class Option { constructor(text, value) { this.text = text; this.value = value; } },
+    iconObserver: null,
+    appIconElement: element,
+    observeAppIcons() {},
+  });
+  function names(query) {
+    elements["app-search"].value = query;
+    showApps();
+    return elements["app-catalog"].children.map(row => row.children[1]?.children[0].textContent ?? row.textContent);
+  }
+  assert.deepEqual(names("  code   microsoft "), ["Visual Studio Code"]);
+  assert.deepEqual(names("NOTES cafe"), ["Café Notes"]);
+  assert.deepEqual(names("vendor tool"), ["com.vendor.LegacyTool"]);
+  assert.deepEqual(names("notes missing"), ["No apps match your search."]);
+  assert.deepEqual(names("code"), ["Visual Studio Code"]);
+});

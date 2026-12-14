@@ -123,7 +123,8 @@ The Apps tab shows compact tiles with native full-color icons and refreshes whil
 visible. With `PHONE_LAUNCH_DISCOVERED=true`, the paired phone can launch discovered apps
 under `/Applications`, `~/Applications` and `/System/Applications` (including system utilities)
 without updating bundle IDs when apps are installed. Use **Refresh apps** after installing a new app;
-the existing short refresh cooldown still applies. Launch-only access does not add menu actions,
+the existing short refresh cooldown still applies. Search matches each word across the app name
+and bundle ID (for example, `code microsoft`), ignoring case and accents. Launch-only access does not add menu actions,
 native preview, or app data access. To use a narrower list, leave discovery launch off and apply the optional launcher
 preset to matching installed apps, run this from the repo and restart the phone
 companion:
