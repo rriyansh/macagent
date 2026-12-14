@@ -174,6 +174,12 @@ operational limits, and verified vs. unverified behavior.
 
 ## Verification and troubleshooting
 
+### Verify the desktop and phone separately
+
+1. Start the desktop using the [quickstart](#quickstart--run-commands). In its local browser, send a short prompt to confirm that Ollama replies before testing any phone networking.
+2. Start the separate phone companion and pair it using the [private iPhone steps](#connect-your-iphone-privately). Check phone text chat first, then open **Apps** to test launch permission. An app appearing in the catalog confirms discovery, not authorization.
+3. Test the optional window preview only after chat and launch work. Report which step failed and whether the window was locally approved. Redact both pairing tokens and any private tailnet URL before sharing logs.
+
 ```sh
 bash -n setup.sh run.sh
 .venv/bin/python -m compileall -q app tests scripts
