@@ -51,7 +51,7 @@ if [ ! -e .env ]; then
 fi
 ```
 
-If Ollama is not already running, start it in a separate terminal with
+Startup checks Ollama’s tag endpoint with a two-second timeout per request. If Ollama is not already running, start it in a separate terminal with
 `OLLAMA_HOST=127.0.0.1:11434 ollama serve`. Then, from the repo:
 
 ```sh
