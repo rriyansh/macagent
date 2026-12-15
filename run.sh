@@ -1,6 +1,23 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(cd "$(dirname "$0")" && pwd)"
+usage() {
+  printf '%s\n' \
+    'Usage: ./run.sh [phone|login|test|install-daemon|uninstall-daemon|status|start-daemon|token-refresh]' \
+    'Run with no arguments to start the desktop service. Use phone for the companion.'
+}
+
+if (( $# > 1 )); then
+  usage >&2
+  exit 2
+fi
+
+case "${1:-}" in
+  -h|--help|help) usage; exit 0 ;;
+  ''|phone|login|test|install-daemon|uninstall-daemon|status|start-daemon|token-refresh) ;;
+  *) printf '%s\n' 'Unknown launcher command.' >&2; usage >&2; exit 2 ;;
+esac
+
 export PATH="/usr/local/bin:/opt/homebrew/bin:/Applications/Tailscale.app/Contents/MacOS:$PATH"
 [ -f .env ] || { echo "Missing .env - run ./setup.sh first" >&2; exit 1; }
 [ -d .venv ] || { echo "Missing .venv - run ./setup.sh first" >&2; exit 1; }
@@ -114,7 +131,7 @@ case "${1:-}" in
     set -e
     exit $STATUS
     ;;
-  *)
+  '')
     exec caffeinate -ims python -m uvicorn app.main:app --host "$BIND_HOST" --port "$PORT" --log-level warning
     ;;
 
@@ -202,8 +219,4 @@ PLIST
     echo ""
     ;;
 
-  *)
-    echo "Usage: ./run.sh [login|test|install-daemon|uninstall-daemon|status|start-daemon|token-refresh]"
-    exit 1
-    ;;
 esac
