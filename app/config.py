@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -12,6 +13,23 @@ load_dotenv(ROOT / ".env")
 
 def _env(name: str, default: str) -> str:
     return os.getenv(name, default).strip().strip('"')
+
+
+def _integer_env(name: str, default: str) -> int:
+    try:
+        return int(_env(name, default))
+    except ValueError:
+        raise ValueError(f"{name} must be an integer.") from None
+
+
+def _finite_float_env(name: str, default: str) -> float:
+    try:
+        number = float(_env(name, default))
+    except ValueError:
+        raise ValueError(f"{name} must be a finite number.") from None
+    if not math.isfinite(number):
+        raise ValueError(f"{name} must be a finite number.")
+    return number
 
 
 def _path(value: str) -> Path:
@@ -83,17 +101,18 @@ def load() -> Settings:
     roots = tuple(
         _path(r) for r in _env("READ_ROOTS", "~/Documents,~/Desktop,~/Downloads").split(",") if r.strip()
     )
+    max_steps_key = "AGENT_MAX_TURNS" if "AGENT_MAX_TURNS" in os.environ else "MAX_STEPS"
     return Settings(
         token=_env("APP_TOKEN", ""),
         bind_host=_env("BIND_HOST", "127.0.0.1"),
-        port=int(_env("PORT", "8765")),
+        port=_integer_env("PORT", "8765"),
         ollama_url=_env("OLLAMA_URL", "http://localhost:11434").rstrip("/"),
         model=_env("OLLAMA_MODEL", "qwen3:4b"),
-        num_ctx=int(_env("NUM_CTX", "4096")),
-        num_thread=int(_env("NUM_THREAD", "4")),
-        num_predict=int(_env("NUM_PREDICT", "768")),
+        num_ctx=_integer_env("NUM_CTX", "4096"),
+        num_thread=_integer_env("NUM_THREAD", "4"),
+        num_predict=_integer_env("NUM_PREDICT", "768"),
         keep_alive=_env("KEEP_ALIVE", "30m"),
-        max_steps=max(1, min(15, int(_env("AGENT_MAX_TURNS", _env("MAX_STEPS", "15"))))),
+        max_steps=max(1, min(15, _integer_env(max_steps_key, "15"))),
         workspace=workspace,
         read_roots=roots,
         brave_path=_path(_env("BRAVE_PATH", "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser")),
@@ -104,17 +123,17 @@ def load() -> Settings:
         ollama_fast_model=_env("OLLAMA_FAST_MODEL", "qwen3:4b"),
         ollama_reasoning_model=_env("OLLAMA_REASONING_MODEL", "qwen3:4b"),
         ollama_fallback_model=_env("OLLAMA_FALLBACK_MODEL", "llama3.2:3b"),
-        ollama_temperature=float(_env("OLLAMA_TEMPERATURE", "0")),
+        ollama_temperature=_finite_float_env("OLLAMA_TEMPERATURE", "0"),
         ollama_keep_alive=_env("OLLAMA_KEEP_ALIVE", "-1"),
         ollama_base_url=_env("OLLAMA_BASE_URL", "http://localhost:11434"),
-        max_history_turns=int(_env("MAX_HISTORY_TURNS", "8")),
+        max_history_turns=_integer_env("MAX_HISTORY_TURNS", "8"),
         enable_mcp=_env("ENABLE_MCP", "false").lower() in {"1", "true", "yes"},
-        ollama_num_batch=int(_env("OLLAMA_NUM_BATCH", "1024")),
+        ollama_num_batch=_integer_env("OLLAMA_NUM_BATCH", "1024"),
         ollama_flash_attn=_env("OLLAMA_FLASH_ATTN", "true").lower() in {"1", "true", "yes"},
-        ollama_num_keep=int(_env("OLLAMA_NUM_KEEP", "512")),
-        agent_max_tool_calls=max(1, min(30, int(_env("AGENT_MAX_TOOL_CALLS", "30")))),
-        agent_max_tokens=max(1, min(50_000, int(_env("AGENT_MAX_TOKENS", "50000")))),
-        agent_max_wall_seconds=max(1, min(300, int(_env("AGENT_MAX_WALL_SECONDS", "300")))),
+        ollama_num_keep=_integer_env("OLLAMA_NUM_KEEP", "512"),
+        agent_max_tool_calls=max(1, min(30, _integer_env("AGENT_MAX_TOOL_CALLS", "30"))),
+        agent_max_tokens=max(1, min(50_000, _integer_env("AGENT_MAX_TOKENS", "50000"))),
+        agent_max_wall_seconds=max(1, min(300, _integer_env("AGENT_MAX_WALL_SECONDS", "300"))),
         ollama_warm_reasoning=_env("OLLAMA_WARM_REASONING", "false").lower() in {"1", "true", "yes"},
         ollama_warmup=_env("OLLAMA_WARMUP", "true").lower() in {"1", "true", "yes"},
     )
