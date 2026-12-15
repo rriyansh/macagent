@@ -220,8 +220,21 @@
 
   const input = $('#input');
   input.addEventListener('input', () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 120) + 'px'; });
-  input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('#composer').requestSubmit(); } });
-  $('#composer').addEventListener('submit', (e) => { e.preventDefault(); const t = input.value; input.value = ''; input.style.height = 'auto'; send(t); });
+  const composer = $('#composer');
+  input.addEventListener('keydown', (e) => {
+    // WebKit can report the IME's confirming Enter after composition ends.
+    if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return;
+    e.preventDefault();
+    if (!S.busy) composer.requestSubmit();
+  });
+  composer.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const text = input.value.trim();
+    if (S.busy || !text) return;
+    input.value = '';
+    input.style.height = 'auto';
+    send(text);
+  });
 
   // File upload
   const fileInput = $('#fileInput');
