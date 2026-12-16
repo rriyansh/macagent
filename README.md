@@ -276,7 +276,7 @@ No all-app control, provider retention guarantee, or speed parity is claimed.
 | S19 | PARTIAL | Local elapsed-time/action accounting, notices and pause tested; no billing or native meter. |
 | S20 | PARTIAL | New capture/transcript paths keep contents in memory and do not write raw media. No claim about a future provider's retention. |
 | S21 | PARTIAL | Guide cannot authorize actions; scoped native and mock paths are not a unified live session. |
-| S22 | PARTIAL | First-frame, frame-to-first-action, drop and action-to-next-frame metrics are available in memory; 100-sample persistence and native latency are not verified. |
+| S22 | PARTIAL | First-frame, frame-to-first-action, drop and action-to-next-frame metrics are available in memory, with a tested opt-in local store for the latest 100 numeric snapshots. Native latency is unverified. |
 | S23 | PARTIAL | Structured waiting and permission hints exist; native UI binding is pending. |
 
 ### Offline browser mock lab
