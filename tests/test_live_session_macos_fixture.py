@@ -48,6 +48,9 @@ class MacFixtureTests(unittest.IsolatedAsyncioTestCase):
             executable = bundle / "Contents/MacOS/FixtureApp"
             executable.parent.mkdir(parents=True)
             executable.write_bytes(b"fixture")
+            # Mirror the production constructor: Windows temp paths may use 8.3 aliases.
+            bundle = bundle.resolve(strict=True)
+            executable = executable.resolve(strict=True)
             def url(path):
                 return SimpleNamespace(path=lambda: str(path))
             app = SimpleNamespace(bundleURL=lambda: url(bundle), executableURL=lambda: url(executable))
