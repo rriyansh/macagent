@@ -1,9 +1,8 @@
 # Native menu bar shell (preview)
 
 This independent AppKit executable is a no-live shell, not a replacement for
-the permissioned desktop workflow. It only shows an inactive status item and
-an About dialog. It does not start a server or runtime, capture screen or microphone
-data, send input, make network requests, listen for global hotkeys, or read secrets.
+the permissioned desktop workflow. It shows a status item, an About dialog and explicit Keychain setup. It does not start a server or runtime, capture screen or microphone
+data, send input, make network requests, listen for global hotkeys, or load a saved key into a runtime.
 
 With Xcode Command Line Tools (Swift 5.9+) installed, start a preview from the repository root:
 
@@ -19,18 +18,15 @@ swift run --package-path native/menubar SkydiveMenu --check
 swift test --package-path native/menubar
 ```
 
-## Planned credential architecture (not implemented)
+## Optional API key storage
 
-If an opt-in connector later needs credential persistence, its signed macOS
-app should use Security.framework with a generic password item and explicit
-service/account pair. Set `kSecAttrSynchronizable` to false, manage it via
-`SecItemAdd`, `SecItemUpdate`, `SecItemCopyMatching`, and `SecItemDelete`, and
-let macOS mediate user-presence policy where appropriate. Keep credentials in
-the owning process. Do not place them in CLI arguments, environment variables,
-configuration, logs, IPC payloads, or browser storage. Lock or denial must fail
-closed; nothing should silently fall back to plaintext storage. Validate
-signing identity, access prompts, storage, revoke/delete, and denied access
-on a real Mac before enabling persistence.
+The user can explicitly save or remove an OpenAI key using the menu. Storage uses
+a non-synchronizing generic-password item via Security.framework. There is no
+plaintext file, CLI key argument, environment fallback, network call, or retrieval
+path in this shell. Removing the local item does not revoke the key at the provider.
+
+The separate mocked vision planner is not connected to this shell. Native signing,
+Keychain prompts and actual save/revoke behavior still need a real Mac check.
 
 ### Verification boundary
 

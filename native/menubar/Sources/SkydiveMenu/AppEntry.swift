@@ -21,6 +21,14 @@ final class MenuDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(summary)
         menu.addItem(.separator())
 
+        let saveKey = NSMenuItem(title: "Set OpenAI API key…", action: #selector(configureKey), keyEquivalent: "")
+        saveKey.target = self
+        menu.addItem(saveKey)
+        let forgetKey = NSMenuItem(title: "Forget saved OpenAI key", action: #selector(forgetSavedKey), keyEquivalent: "")
+        forgetKey.target = self
+        menu.addItem(forgetKey)
+        menu.addItem(.separator())
+
         let about = NSMenuItem(title: "About This Preview", action: #selector(showAbout), keyEquivalent: "")
         about.target = self
         menu.addItem(about)
@@ -29,6 +37,50 @@ final class MenuDelegate: NSObject, NSApplicationDelegate {
         quit.target = self
         menu.addItem(quit)
         item.menu = menu
+    }
+
+    @objc private func configureKey() {
+        let alert = NSAlert()
+        alert.messageText = "Save an OpenAI API key"
+        alert.informativeText = "Stores the key in the local macOS Keychain. This preview makes no API call."
+        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 24))
+        field.placeholderString = "API key"
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Save to Keychain")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        defer { field.stringValue = "" }
+        do {
+            try ProviderCredentials.saveOpenAIKey(field.stringValue)
+            notice("Key saved in macOS Keychain.")
+        } catch ProviderCredentials.Failure.invalidKey {
+            notice("That key format is not supported.")
+        } catch {
+            notice("Keychain unavailable. Nothing was saved outside Keychain.")
+        }
+    }
+
+    @objc private func forgetSavedKey() {
+        let alert = NSAlert()
+        alert.messageText = "Remove the local saved key?"
+        alert.informativeText = "This does not revoke the API key at OpenAI."
+        alert.addButton(withTitle: "Remove")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        do {
+            try ProviderCredentials.forgetOpenAIKey()
+            notice("No OpenAI key remains in the app’s Keychain item.")
+        } catch {
+            notice("Keychain unavailable. The saved item may remain.")
+        }
+    }
+
+    private func notice(_ text: String) {
+        let alert = NSAlert()
+        alert.messageText = text
+        alert.addButton(withTitle: "OK")
+        alert.runModal()
     }
 
     @objc private func showAbout() {
