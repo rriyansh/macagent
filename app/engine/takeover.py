@@ -6,7 +6,7 @@ import os
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Callable, Optional
+from typing import Callable
 
 from ..native.backend import NativeError
 
@@ -63,10 +63,12 @@ class TakeoverMonitor:
         with self._lock:
             now = time.monotonic()
             self.state.user_events.append((now, event_type))
+            del self.state.user_events[:-200]  # keep only recent events
             if not self.state.active:
                 self.state.active = True
                 self.state.paused_at = now
                 self.state.agent_paused = True
+                self.state.resume_confirmed = False
                 if self._callback:
                     self._callback()
 
@@ -77,6 +79,10 @@ class TakeoverMonitor:
             self.state.resumed_at = time.monotonic()
             self.state.agent_paused = False
             self.state.resume_confirmed = True
+            # Clear active so the next physical input is a fresh
+            # takeover that pauses (and fires the callback) again;
+            # leaving it set made every later takeover a no-op.
+            self.state.active = False
             return True
 
     def is_paused(self) -> bool:

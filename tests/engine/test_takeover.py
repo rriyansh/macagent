@@ -53,6 +53,23 @@ class MockTakeoverMonitorTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result)
         self.assertFalse(monitor.is_paused())
 
+    async def test_second_takeover_pauses_again_after_resume(self):
+        # Regression: confirm_resume left state.active set, so later
+        # physical input never paused the agent again.
+        monitor = create_takeover_monitor("test-session")
+        pauses = []
+        monitor.start(lambda: pauses.append(True))
+        try:
+            monitor.simulate_mouse_move()
+            self.assertTrue(monitor.is_paused())
+            self.assertTrue(monitor.confirm_resume())
+            self.assertFalse(monitor.is_paused())
+            monitor.simulate_key_press()
+            self.assertTrue(monitor.is_paused())
+            self.assertEqual(len(pauses), 2)
+        finally:
+            monitor.stop()
+
     async def test_confirm_resume_when_not_paused(self):
         monitor = create_takeover_monitor("test-session")
         result = monitor.confirm_resume()
