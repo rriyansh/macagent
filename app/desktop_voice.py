@@ -17,7 +17,8 @@ import unicodedata
 from dotenv import load_dotenv
 import httpx
 
-from .desktop_input import InputError, interactive as control_input
+from .desktop_input import InputError, interactive as control_input, review_action
+from .guided_input import PLAN_INSTRUCTION, parse_proposal
 
 
 class VoiceError(Exception):
@@ -71,7 +72,10 @@ def clean_text(text: str, limit: int) -> str:
     ).strip()
 
 
-def ask(client: httpx.Client, route: Route, prompt: str, image: bytes | None = None) -> str:
+def ask(
+    client: httpx.Client, route: Route, prompt: str, image: bytes | None = None,
+    *, system: str = SYSTEM,
+) -> str:
     prompt = clean_text(prompt, 2000)
     if not prompt:
         raise VoiceError("No question was provided.")
@@ -85,7 +89,7 @@ def ask(client: httpx.Client, route: Route, prompt: str, image: bytes | None = N
     headers = {"Authorization": f"Bearer {route.key}"} if route.key else {}
     payload = {
         "model": route.model,
-        "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": content}],
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": content}],
         "max_tokens": 1024,
         "stream": False,
     }
@@ -175,17 +179,44 @@ def screen_turn(client: httpx.Client, route: Route) -> str | None:
         return ask(client, route, prompt, image)
 
 
+def guided_turn(client: httpx.Client, route: Route, request: str) -> None:
+    request = clean_text(request, 600)
+    if not request:
+        print("Give one instruction naming Finder, Notes, or TextEdit.")
+        return
+    print("Action request:", request)
+    if route.hosted:
+        print(f"This sends the text request, not audio or a screenshot, to {route.name}.")
+        if input("Type PLAN to send this non-sensitive request for a proposal: ").strip() != "PLAN":
+            print("Cancelled before contacting the provider.")
+            return
+    raw = ask(client, route, request, system=PLAN_INSTRUCTION)
+    proposal = parse_proposal(raw, request)
+    if proposal is None:
+        print("No supported action proposed. No input was sent.")
+        return
+    print("Model proposed one action; approval is required.", flush=True)
+    print(review_action(proposal))
+
+
 def session(client: httpx.Client, route: Route) -> None:
     print(f"Mac Agent terminal · {route.name} · {route.model}")
     if route.hosted:
         print("Hosted trial. Only submit public or synthetic material. Audio stays local.")
-    print("Type a question, /voice to speak, /screen to select a region, /control for local input, or /quit.")
+    print("Type a question, /voice to speak, /screen to see, /guide or /guide-voice for a reviewed action, or /quit.")
     while True:
         try:
             prompt = input("Mac Agent > ").strip()
             if prompt == "/quit":
                 return
             if not prompt:
+                continue
+            if prompt == "/guide-voice":
+                guided_turn(client, route, record_voice())
+                continue
+            if prompt == "/guide" or prompt.startswith("/guide "):
+                request = prompt.removeprefix("/guide").strip()
+                guided_turn(client, route, request)
                 continue
             if prompt == "/control":
                 print('Example: /control type textedit "Hello" (see the run guide).')

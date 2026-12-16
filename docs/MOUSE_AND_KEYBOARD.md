@@ -48,3 +48,28 @@ app or opening a dialog causes no action. Keep the test document open while
 switching back to Terminal. See Apple's [Quartz Event Services](https://developer.apple.com/documentation/coregraphics/quartz-event-services)
 and [frontmost app documentation](https://developer.apple.com/documentation/appkit/nsworkspace/frontmostapplication)
 for the native input mechanisms.
+
+## Guide a single action with voice or text
+
+[Skydive](https://openai.com/index/meet-skydive/) can guide or act, with a
+separate native cursor, live sensory streams, and an immediate Stop. Mac
+Agent's terminal version adds the reviewed single-action part of that
+workflow without putting model output directly on the input device.
+
+1. Run `./run.sh voice` and choose an eligible model in the
+   [voice setup](VOICE_AND_VISION.md). Use `VOICE_PROVIDER=local` for private text.
+2. Type `/guide In TextEdit type Hello from Mac Agent` or type `/guide-voice`
+   and speak a similar instruction. Ordinary `/voice` and `/screen` never enter the control path.
+3. For a hosted route, `PLAN` sends the non-sensitive request as text only.
+   It sends no audio, screenshot, or focused-window content to the planner.
+   The model can only propose a single, validated action.
+4. Read the exact proposed action. Type `GO` to approve, then switch to the
+   named app. Anything else cancels. While Terminal is focused, Ctrl+C
+   during the countdown cancels before dispatch.
+
+For a click or pointer move, first use the local `position` command and
+include both exact coordinates in your request, for example
+`/guide click in TextEdit at 320 240`. Vision may describe what it sees in
+a selected image, but screenshots are not converted into global click
+coordinates. No unrestricted app switching, persistent listening, native
+overlay, or full-desktop video stream is included.
