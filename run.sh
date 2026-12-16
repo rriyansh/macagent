@@ -18,6 +18,14 @@ case "${1:-}" in
   *) printf '%s\n' 'Unknown launcher command.' >&2; usage >&2; exit 2 ;;
 esac
 
+# Phase 1 replaces no tools. Only an opt-in, no-argument launch runs the canned preview.
+if [ "$#" -eq 0 ] && [ "${SKYDIVE_ENGINE:-off}" != "off" ]; then
+  if [ -x .venv/bin/python ]; then
+    exec .venv/bin/python -m app.engine.skydive_adapter
+  fi
+  exec python3 -m app.engine.skydive_adapter
+fi
+
 export PATH="/usr/local/bin:/opt/homebrew/bin:/Applications/Tailscale.app/Contents/MacOS:$PATH"
 [ -f .env ] || { echo "Missing .env - run ./setup.sh first" >&2; exit 1; }
 [ -d .venv ] || { echo "Missing .venv - run ./setup.sh first" >&2; exit 1; }
