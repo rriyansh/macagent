@@ -22,6 +22,7 @@ from .ollama_readiness import local_model_status
 from .native import enabled as native_enabled
 from .native.tools import NATIVE_RUN, TOOLS as NATIVE_TOOLS
 from .safety import ToolError, queue_confirmation
+from .run_control import stop_requested
 from . import audit
 from .tools import TOOLS
 from .tools.base import Tool
@@ -400,6 +401,8 @@ async def _execute_parallel(
             _RUN_ID.reset(token)
 
     async def run_one(call: ToolCall) -> tuple[str, str, str, dict[str, Any]]:
+        if stop_requested():
+            return call.call_id or call.name, call.name, "ERROR: task stopped before tool dispatch", {}
         # MCP tool calls route to mcp_bridge
         if call.name.startswith("mcp_"):
             if call.name not in allowed_mcp:
@@ -451,6 +454,8 @@ async def _execute_parallel(
 
     results = []
     for offset in range(0, len(tool_calls), PARALLEL_TOOL_CALLS):
+        if stop_requested():
+            break
         batch = tool_calls[offset:offset + PARALLEL_TOOL_CALLS]
         results.extend(await asyncio.gather(*(isolated(call) for call in batch)))
     return results
@@ -506,9 +511,13 @@ class Agent:
         restate_task = False
         try:
             for turn in range(1, min(settings.max_steps, MAX_TOOL_STEPS) + 1):
+                if stop_requested():
+                    return
                 yield {"type": "model_turn", "turn": turn}
                 fit(messages, settings.prompt_budget, current_user)
                 yield {"type": "status", "text": "thinking..."}
+                if stop_requested():
+                    return
                 content, native_raw, streamed = "", [], 0
                 try:
                     schemas = [t.schema() for t in tools_map.values()] if native else None
@@ -531,8 +540,12 @@ class Agent:
                         break
                     spent += estimated
                     output_used, usage, prompt_actual = 0, 0, estimated
+                    if stop_requested():
+                        return
                     async with aclosing(ollama.route_and_stream(wire, user_text, schemas)) as stream:
                         async for chunk in stream:
+                            if stop_requested():
+                                return
                             msg = chunk.get("message") or {}
                             output_used += len(json.dumps(msg, ensure_ascii=False).encode()) // 3
                             # Provider counts are authoritative when larger than the estimate.
@@ -593,7 +606,11 @@ class Agent:
 
                 for call in calls:
                     yield {"type": "tool_proposed", "name": call.name, "call_id": call.call_id}
+                if stop_requested():
+                    return
                 results = await _execute_parallel(calls, tools_map, allowed_mcp)
+                if stop_requested():
+                    return
                 restate_task = True
 
                 for call_id, name, obs, args in results:

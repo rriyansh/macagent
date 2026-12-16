@@ -55,6 +55,7 @@ function startDesktop(options = {}) {
       if (path === '/api/ping') return { ok: true, json: async () => ({ ok: true, model: 'fixture', model_ready: true }) };
       if (path === '/api/confirm') return { ok: true, json: async () => ({ message: 'Fixture review receipt' }) };
       if (path === '/api/reset') return { ok: true };
+      if (path === '/api/chat/stop') return options.stop?.(opts) ?? { ok: true, json: async () => ({ status: 'stopped' }) };
       if (path === '/api/chat') return options.chat?.(opts) ?? fixture([event({ type: 'final', text: 'Fixture answer' })]);
       throw new Error('Unexpected path: ' + path);
     },
@@ -163,22 +164,58 @@ test('a proposal waits for a separate review and sends exactly one decision', as
   assert.equal(ui.get('newchat').disabled, false);
 });
 
-test('stopping disconnects the response and never claims an action was undone', async () => {
-  const ui = startDesktop({ connected: true, chat: ({ signal }) => ({
-    ok: true,
-    body: { getReader: () => ({ read: () => new Promise((resolve, reject) => {
-      signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
-    }) }) },
-  }) });
+test('stopping waits for the matching task receipt and preserves the next draft', async () => {
+  let resolveStream;
+  let active;
+  const ui = startDesktop({ connected: true,
+    chat: ({ body }) => {
+      active = JSON.parse(body);
+      let first = true;
+      return { ok: true, body: { getReader: () => ({ read: () => {
+        if (first) {
+          first = false;
+          return Promise.resolve({ value: encode(event({ type: 'task_accepted', task_id: active.task_id })), done: false });
+        }
+        if (resolveStream) return Promise.resolve({ done: true });
+        return new Promise(resolve => { resolveStream = resolve; });
+      } }) } };
+    },
+    stop: ({ body }) => {
+      assert.deepEqual(JSON.parse(body), { session_id: active.session_id, task_id: active.task_id });
+      return { ok: true, json: async () => ({ status: 'stop_requested' }) };
+    },
+  });
   await flush();
   ui.input.value = 'Fixture task';
   ui.submit();
   await flush();
-  ui.get('stop').onclick();
+  ui.input.value = 'Next draft';
+  await ui.get('stop').onclick();
+  assert.equal(ui.get('status').textContent, 'Stopping at the next safe boundary');
+  assert.equal(ui.get('send').disabled, true);
+  resolveStream({ value: encode(event({ type: 'task_stopped', task_id: active.task_id })), done: false });
   await flush();
-  assert.equal(ui.get('status').textContent, 'Updates stopped');
-  assert.match(ui.get('timeline').children[0].textContent, /action already started may still finish/);
+  assert.equal(ui.get('status').textContent, 'Task stopped');
+  assert.match(ui.get('timeline').children[0].textContent, /Already-dispatched actions may still finish/);
+  assert.equal(ui.input.value, 'Next draft');
   assert.equal(ui.get('send').disabled, false);
+});
+
+test('stop stays available for a finished stream with unapproved proposals', async () => {
+  const ui = startDesktop({ connected: true, chat: ({ body }) => fixture([
+    event({ type: 'task_accepted', task_id: JSON.parse(body).task_id }),
+    event({ type: 'confirm', id: 'one-time', text: 'Write fixture.txt' }),
+    event({ type: 'final', text: 'Review needed' }),
+  ]) });
+  await flush();
+  ui.input.value = 'Review task';
+  ui.submit();
+  await flush();
+  assert.equal(ui.get('stop').disabled, false);
+  await ui.get('stop').onclick();
+  assert.equal(ui.get('status').textContent, 'Task stopped');
+  assert.equal(ui.get('send').disabled, false);
+  assert.equal(ui.requests.filter(r => r[0] === '/api/confirm').length, 0);
 });
 
 test('a stream ending without a terminal result does not enter recent commands', async () => {

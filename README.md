@@ -10,7 +10,7 @@ different permissions and separate pairing tokens.
   <img src="docs/architecture.gif" alt="Two separate services on the Mac. The phone reaches only its loopback service through private Tailscale Serve. The desktop browser connects locally to the agent, Ollama, and approval-gated tools.">
 </picture>
 
-[Static architecture](docs/architecture.svg) · [How it works](docs/ARCHITECTURE.md) · [Security policy](SECURITY.md) · [Changelog](CHANGELOG.md)
+[Static architecture](docs/architecture.svg) · [How it works](docs/ARCHITECTURE.md) · [Skydive workflow comparison](docs/SKYDIVE_WORKFLOW.md) · [Security policy](SECURITY.md) · [Changelog](CHANGELOG.md)
 
 ## What you can do
 
@@ -67,6 +67,8 @@ existing `.env`; do not replace it with the sample.
 
 ### Desktop control desk
 
+Try the [practice desk](http://127.0.0.1:8765/practice/) after starting the desktop service. It demonstrates the guide, review, and stop flow with a sample page: no token, model, or macOS permissions required.
+
 Start with a typed task or a starter card. Cards and recent commands fill
 the draft without sending it. Use **Send** or Enter, with Shift+Enter for
 a new line. Recent command text is saved in this browser, so only use a
@@ -76,10 +78,7 @@ submit, and you can keep editing a draft during an earlier task.
 The **Run activity** panel shows live events from the desktop service.
 Tool calls and results appear in the conversation, and any proposed
 state-changing action is shown with its arguments and separate Approve
-and Deny buttons. Resolve pending reviews before starting another task
-or a new session. **Stop receiving** disconnects the browser's task
-stream; it does not undo or guarantee interruption of OS work already
-dispatched. It does not approve or deny pending proposals.
+and Deny buttons. Resolve pending reviews before starting a new task, or select **Stop task** to discard that task's unapproved proposals. On an active run, the service acknowledges the stop request and stops before dispatching further work at its next safe boundary. **Task stopped** is final feedback, not an undo; an action already sent to macOS or another tool can still finish.
 
 **Check connection** checks the local Ollama model without sending a
 task. Dictation is shown only in browsers that support browser-managed

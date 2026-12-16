@@ -4,7 +4,7 @@
   const S = {
     token: localStorage.getItem('token') || '',
     sid: localStorage.getItem('sid') || uid(),
-    history: [], pending: 0, active: null, connected: false, checking: false, resetting: false,
+    history: [], pending: 0, active: null, reviewRun: null, connected: false, checking: false, resetting: false,
   };
   localStorage.setItem('sid', S.sid);
 
@@ -29,8 +29,9 @@
     $('#send').disabled = !S.connected || Boolean(S.active) || S.resetting || S.pending > 0;
     $('#newchat').disabled = !S.connected || Boolean(S.active) || S.resetting || S.pending > 0;
     $('#checkModel').disabled = !S.connected || Boolean(S.active) || S.checking;
-    $('#stop').classList.toggle('hidden', !S.active);
-    $('#stop').disabled = Boolean(S.active?.controller.signal.aborted);
+    const stoppable = S.active || S.reviewRun;
+    $('#stop').classList.toggle('hidden', !stoppable);
+    $('#stop').disabled = !S.connected || !stoppable?.accepted || stoppable.stopping || stoppable.terminal && !S.reviewRun;
   }
   function setConnection(connected, text) {
     S.connected = connected;
@@ -160,7 +161,7 @@
     }
   }
 
-  function confirmCard(parent, ev) {
+  function confirmCard(parent, ev, run) {
     const card = el('div', 'confirm');
     card.append(el('h3', '', 'Review before running'), el('p', '', ev.text));
     if (Object.keys(ev.args || {}).length) card.append(el('pre', '', JSON.stringify(ev.args, null, 2)));
@@ -171,9 +172,25 @@
     const no = el('button', 'ghost', 'Deny');
     yes.type = no.type = 'button';
     S.pending++;
+    S.reviewRun = run;
+    let settled = false;
+    const settle = () => {
+      if (settled) return;
+      settled = true;
+      row.remove();
+      S.pending--;
+      run.revokeReviews.delete(revoke);
+      if (!S.pending) S.reviewRun = null;
+      updateControls();
+    };
+    const revoke = () => {
+      if (!yes.disabled) feedback.textContent = 'Unapproved request cancelled.';
+      settle();
+    };
+    run.revokeReviews.add(revoke);
     updateControls();
     const done = async (approve) => {
-      if (yes.disabled) return;
+      if (yes.disabled || settled || run.stopping) return;
       yes.disabled = no.disabled = true;
       feedback.textContent = approve ? 'Sending approval…' : 'Sending denial…';
       try {
@@ -181,11 +198,9 @@
         const data = await r.json();
         if (typeof data.message !== 'string') throw new Error('Invalid confirmation response');
         feedback.textContent = data.message;
-        row.remove();
-        S.pending--;
+        settle();
         addEvent('Review response received');
-        updateControls();
-        if (!S.active) setStatus(S.pending ? 'Needs your approval' : 'Review finished', S.pending ? '' : 'ok');
+        if (!S.active && !run.stopping) setStatus(S.pending ? 'Needs your approval' : 'Review finished', S.pending ? '' : 'ok');
       } catch (e) {
         feedback.textContent = 'Review result not received. It may already have been handled; check your Mac before trying again.';
         yes.disabled = no.disabled = false;
@@ -223,7 +238,8 @@
   async function send(text) {
     text = text.trim();
     if (!text || S.active || !S.connected || S.resetting || S.pending > 0) return;
-    const run = { controller: new AbortController(), terminal: false, failed: false };
+    const run = { id: uid(), session: S.sid, accepted: false, terminal: false, failed: false,
+      stopping: false, stopped: false, revokeReviews: new Set() };
     S.active = run;
     updateControls();
     clearTimeline();
@@ -237,10 +253,16 @@
     let raw = '';
     let current = null;
     const handle = (ev) => {
-      if (run.controller.signal.aborted) return;
       switch (ev.type) {
+        case 'task_accepted':
+          run.accepted = ev.task_id === run.id;
+          updateControls();
+          break;
+        case 'task_stopped':
+          if (ev.task_id === run.id) finishStop(run);
+          break;
         case 'run_started': addEvent('Task started'); break;
-        case 'status': setStatus(ev.text || 'Working'); break;
+        case 'status': if (!run.stopping) setStatus(ev.text || 'Working'); break;
         case 'model_turn': addEvent('Model turn ' + ev.turn); break;
         case 'tool': {
           const detail = el('details', 'step');
@@ -266,7 +288,7 @@
           break;
         case 'token': raw += ev.text || ''; body.innerHTML = fmt(raw); break;
         case 'confirm':
-          confirmCard(answer, ev);
+          confirmCard(answer, ev, run);
           addEvent('Action needs your approval');
           setStatus('Needs your approval');
           break;
@@ -296,10 +318,10 @@
       scroll();
     };
     try {
-      const r = await api('/api/chat', { method: 'POST', signal: run.controller.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: text, session_id: S.sid }) });
+      const r = await api('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: text, session_id: run.session, task_id: run.id }) });
       if (!r.body) throw new Error('Stream unavailable');
       await receiveEvents(r.body, handle);
-      if (run.controller.signal.aborted) throw new Error('stopped');
+      if (run.stopped) return;
       if (!run.terminal) throw new Error('The stream ended before the task reported a result.');
       if (!run.failed && !S.pending) {
         addHistory(text);
@@ -312,17 +334,10 @@
         setStatus('Needs your approval');
       }
     } catch (error) {
-      if (run.controller.signal.aborted) {
-        const message = 'Stopped receiving updates. An action already started may still finish.';
-        answer.append(el('p', 'subtle', message));
-        setStatus('Updates stopped');
-        addEvent(message);
-      } else {
-        answer.classList.add('err');
-        body.textContent = 'Task interrupted: ' + error.message;
-        setStatus('Task interrupted', 'bad');
-        addEvent('No completed result received', 'error');
-      }
+      answer.classList.add('err');
+      body.textContent = 'Task interrupted: ' + error.message;
+      setStatus('Task interrupted', 'bad');
+      addEvent('No completed result received', 'error');
     } finally {
       S.active = null;
       updateControls();
@@ -359,10 +374,39 @@
     resize();
     void send(text);
   });
-  $('#stop').onclick = () => {
-    if (!S.active || S.active.controller.signal.aborted) return;
-    S.active.controller.abort();
+  function finishStop(run) {
+    if (run.stopped) return;
+    run.stopped = run.terminal = true;
+    for (const revoke of run.revokeReviews) revoke();
+    setStatus('Task stopped');
+    addEvent('No new work will start. Already-dispatched actions may still finish.');
     updateControls();
+  }
+  $('#stop').onclick = async () => {
+    const run = S.active || S.reviewRun;
+    if (!run || $('#stop').disabled) return;
+    run.stopping = true;
+    setStatus('Requesting stop');
+    updateControls();
+    try {
+      const r = await api('/api/chat/stop', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session_id: run.session, task_id: run.id }) });
+      const { status } = await r.json();
+      if (status === 'stopped') finishStop(run);
+      else if (status === 'stop_requested') {
+        for (const revoke of run.revokeReviews) revoke();
+        if (!run.stopped) setStatus('Stopping at the next safe boundary');
+      } else {
+        throw new Error('Invalid stop response');
+      }
+    } catch (error) {
+      run.stopping = false;
+      if (!run.stopped && (!run.terminal || S.reviewRun === run)) {
+        setStatus('Stop not confirmed; try again', 'bad');
+        addEvent('The server did not confirm the stop request.', 'error');
+      }
+    } finally {
+      updateControls();
+    }
   };
   $('#checkModel').onclick = () => connect();
 
