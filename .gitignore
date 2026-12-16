@@ -7,3 +7,7 @@ __pycache__/
 logs/*
 !logs/.gitkeep
 .DS_Store
+
+# Optional Open Skydive Phase 1 isolated checkout and venv
+/.skydive-upstream/
+/.venv-skydive/
