@@ -20,8 +20,15 @@ action gates and the fake provider boundary.
 
 Prepare the trusted FixtureApp built locally from the pinned upstream checkout
 in [the native client guide](native-client.md). Close private windows and open
-only one disposable FixtureApp window. Use your known approved window ID and
-the SHA-256 of your trusted fixture executable. The smoke path reuses an exact-window
+only one disposable FixtureApp window. Hash the trusted, locally built fixture executable. To list the IDs for this
+verified fixture without taking a screenshot, use:
+
+```sh
+shasum -a 256 /path/to/FixtureApp.app/Contents/MacOS/FixtureApp
+python3 -m app.live_session.smoke --bundle /path/to/FixtureApp.app --sha256 HASH --list-windows
+```
+
+Use the approved fixture ID returned by the second command. The smoke path reuses an exact-window
 ScreenCaptureKit source, checks process instance, verified digest and scope,
 and uses a single fixture Accessibility field. It does not move the cursor,
 issue global key events, read field values or take over other apps.

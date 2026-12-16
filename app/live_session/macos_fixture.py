@@ -94,6 +94,16 @@ class MacFixturePort:
         except (NativeError, OSError, ValueError):
             raise SessionDenied("fixture_window_required") from None
 
+    @staticmethod
+    def list_window_ids(*, bundle: Path, sha256: str) -> tuple[int, ...]:
+        # Window metadata only. No frame capture, focus or input calls.
+        backend = _FixtureCapture(bundle, sha256)
+        try:
+            windows = backend.windows(FIXTURE_BUNDLE)
+            return tuple(window.window_id for window in windows if window.window_id > 0)
+        except (NativeError, OSError, ValueError):
+            raise SessionDenied("fixture_window_unavailable") from None
+
     def _scope(self, window: Window):
         if window != self.window:
             raise NativeError("native_window_changed")

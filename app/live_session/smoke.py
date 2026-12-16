@@ -18,11 +18,22 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bundle", type=Path, required=True, help="Trusted locally built FixtureApp.app")
     parser.add_argument("--sha256", required=True, help="Pinned SHA-256 of this fixture's executable")
-    parser.add_argument("--window-id", required=True, type=int, help="Exact fixture window ID, not a desktop ID")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--window-id", type=int, help="Exact fixture window ID, not a desktop ID")
+    mode.add_argument("--list-windows", action="store_true", help="List verified fixture window IDs without capturing")
     args = parser.parse_args(argv)
     if sys.platform != "darwin" or not sys.stdin.isatty() or not sys.stdout.isatty():
         print(json.dumps({"error": "fixture_requires_interactive_macos"}))
         return 1
+    if args.list_windows:
+        from .macos_fixture import MacFixturePort
+        try:
+            ids = MacFixturePort.list_window_ids(bundle=args.bundle, sha256=args.sha256)
+        except SessionDenied as exc:
+            print(json.dumps({"error": str(exc)}))
+            return 1
+        print(json.dumps({"fixture_window_ids": ids, "frames_captured": 0}))
+        return 0
     print('This checks one FixtureApp window and sets its Search field to "Demo". '
           "No network, microphone, physical mouse events, or other app access.")
     try:

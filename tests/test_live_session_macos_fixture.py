@@ -61,6 +61,15 @@ class MacFixtureTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(NativeError, "native_fixture_identity_mismatch"):
                 adapter._running(FIXTURE_BUNDLE)
 
+    def test_enumeration_reports_only_identifiers_and_never_captures(self):
+        with patch("app.live_session.macos_fixture._FixtureCapture") as backend:
+            b = backend.return_value
+            b.windows.return_value = [SimpleNamespace(window_id=81), SimpleNamespace(window_id=0)]
+            self.assertEqual(MacFixturePort.list_window_ids(bundle=Path("fixture"), sha256="a" * 64), (81,))
+            b.windows.assert_called_once_with(FIXTURE_BUNDLE)
+            b.capture_window.assert_not_called()
+            b.search_field.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
