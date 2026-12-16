@@ -4,8 +4,44 @@ cd "$(cd "$(dirname "$0")" && pwd)"
 usage() {
   printf '%s\n' \
     'Usage: ./run.sh [phone|login|test|install-daemon|uninstall-daemon|status|start-daemon|token-refresh]' \
-    'Run with no arguments to start the desktop service. Use phone for the companion.'
+    'Run with no arguments to start the desktop service. Use phone for the companion.' \
+    'BYOK: ./run.sh byok-demo | byok-fixture --help | byok-menu [--check]'
 }
+
+# The opt-in BYOK commands run without reading legacy config or starting Ollama.
+byok_python() {
+  if [ -x .venv/bin/python ]; then
+    exec .venv/bin/python "$@"
+  fi
+  exec python3 "$@"
+}
+
+case "${1:-}" in
+  byok-demo)
+    if (( $# != 1 )); then usage >&2; exit 2; fi
+    byok_python -m app.live_session.demo
+    ;;
+  byok-fixture)
+    shift
+    byok_python -m app.live_session.smoke "$@"
+    ;;
+  byok-menu)
+    shift
+    if (( $# > 1 )) || { (( $# == 1 )) && [ "$1" != "--check" ]; }; then
+      usage >&2
+      exit 2
+    fi
+    if [ "$(uname -s)" != "Darwin" ]; then
+      echo 'The native menu app requires macOS. Use ./run.sh byok-demo for the offline core.' >&2
+      exit 1
+    fi
+    if ! command -v swift >/dev/null 2>&1; then
+      echo 'Install Xcode Command Line Tools to run the native menu app.' >&2
+      exit 1
+    fi
+    exec swift run --package-path native/menubar SkydiveMenu "$@"
+    ;;
+esac
 
 if (( $# > 1 )); then
   usage >&2
