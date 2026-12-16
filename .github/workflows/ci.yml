@@ -17,7 +17,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Verify desktop and phone UI
-        run: node --test tests/test_desktop_ui.cjs tests/test_phone_ui.cjs tests/test_practice_ui.cjs tests/test_parity_overlay.cjs
+        run: node --test tests/test_desktop_ui.cjs tests/test_phone_ui.cjs tests/test_practice_ui.cjs tests/test_parity_overlay.cjs tests/test_parity_lab.cjs
       - name: Check launcher and setup syntax
         run: bash -n setup.sh && bash -n run.sh
       - name: Compile Python sources without running them
@@ -162,3 +162,27 @@ jobs:
         run: |
           python -m app.live_session.demo
           python -m unittest discover -s tests -p "test_live_session*.py" -v
+
+  parity-browser-evidence:
+    if: github.ref_name == 'feat/skydive-parity' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Install an isolated browser for the synthetic mock
+        run: |
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium
+      - name: Verify and capture the twelve mock states
+        run: python tests/parity_browser_evidence.py parity-evidence
+      - uses: actions/upload-artifact@v7
+        with:
+          name: skydive-parity-mock-evidence
+          path: parity-evidence/*.png
+          if-no-files-found: error
+          retention-days: 7
