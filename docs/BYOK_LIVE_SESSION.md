@@ -21,10 +21,10 @@ Unsupported platforms must stay offline rather than fall back to full-screen cap
 ## Run the offline demo
 
 ```sh
-python3 -m app.live_session.demo
+./run.sh byok-demo
 ```
 
-The mock session observes a synthetic fixture, focuses the Search field,
+On Windows, use `python -m app.live_session.demo` instead.\n\nThe mock session observes a synthetic fixture, focuses the Search field,
 writes one locally preapproved string, and observes the result. It sends zero
 native events and zero network requests. Unit tests cover Stop, coordinator
 action gates and the fake provider boundary.
@@ -38,7 +38,7 @@ verified fixture without taking a screenshot, use:
 
 ```sh
 shasum -a 256 /path/to/FixtureApp.app/Contents/MacOS/FixtureApp
-python3 -m app.live_session.smoke --bundle /path/to/FixtureApp.app --sha256 HASH --list-windows
+./run.sh byok-fixture --bundle /path/to/FixtureApp.app --sha256 HASH --list-windows
 ```
 
 Use the approved fixture ID returned by the second command. The smoke path reuses an exact-window
@@ -47,28 +47,37 @@ and uses a single fixture Accessibility field. It does not move the cursor,
 issue global key events, read field values or take over other apps.
 
 ```sh
-python3 -m app.live_session.smoke --bundle /path/to/FixtureApp.app --sha256 HASH --window-id ID
+./run.sh byok-fixture --bundle /path/to/FixtureApp.app --sha256 HASH --window-id ID
 ```
 
 The command requires local interactive confirmation and asks you to focus the
-fixture before it starts. It uses an offline scripted planner, no API key
-and no microphone. Expected effect: the fixture's Search field displays
+fixture before it starts. The default uses an offline scripted planner, no API key and no microphone. Expected effect: the fixture's Search field displays
 `Demo`; check the field visually. Ctrl+C stops waiting, but cannot undo an
 Accessibility write that was already dispatched. Keep this unverified until
 tested on Intel macOS; do not work around a refusal.
 
 ## Native shell and API keys
 
-The [menu bar shell](../native/menubar/README.md) separately offers save/remove
-for a user-owned OpenAI API key in macOS Keychain, without a test request or
-a plaintext file. It does not currently use the saved key to start a session.
-The separately mock-tested [Responses API planner](https://developers.openai.com/api/reference/resources/responses/methods/create)
-uses structured output, no tools, no redirects, and sends only a verified
-synthetic fixture frame when used with an explicitly opted-in session.
-`store: false` is not a guarantee of zero provider retention. Provider fees
-and quotas are separate from this open-source repository.
+On macOS, launch the existing menu app with `./run.sh byok-menu`.
 
-Remaining: connect the menu to the session and Keychain, verify native capture,
+The [menu bar shell](../native/menubar/README.md) can save or remove user-owned
+OpenAI and Gemini API keys in separate macOS Keychain entries.
+For the experimental cloud fixture path, install the optional
+`pyobjc-framework-Security` bridge in the same Python environment. Use the
+same trusted synthetic FixtureApp, approved window ID and executable hash as above.
+
+```sh
+./run.sh byok-fixture --bundle /path/to/FixtureApp.app --sha256 HASH --window-id ID --provider gemini
+```
+
+For OpenAI, select `--provider openai --model YOUR_SUPPORTED_VISION_MODEL`.
+The runner asks you to type `RUN CLOUD FIXTURE` and refuses other apps. The
+saved key is looked up only when the opted-in provider needs it; it is not
+copied into arguments, environment variables, logs, or a config file.
+Provider fees, retention and free quotas are separate from the app.
+Native Keychain and API calls have not been verified on a physical Mac.
+
+Remaining: connect menu session controls, verify native capture,
 single-app input and stop on the user's Intel Mac, and then add voice streaming,
 a hotkey, and broader user-approved scope. No continuous capture or
 unrestricted mouse/keyboard control ships on this branch.
