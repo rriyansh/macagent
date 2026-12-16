@@ -10,6 +10,7 @@ import subprocess
 import sys
 
 from .native_client_policy import NativePolicy, READ_ONLY, clean
+from .permission_preflight import permission_preflight
 from .skydive_adapter import PIN, SkydiveAdapter, SkydiveError
 
 
@@ -57,12 +58,7 @@ def verify_inputs(adapter, client, digest):
 
 
 def required_permissions(report: str, mode: str) -> bool:
-    needed = {"Screen Recording", "Accessibility"}
-    if mode in {"drive", "background"}:
-        needed.update(("Post events", "Listen to input"))
-    granted = {line.split("  (", 1)[0].removeprefix("ok  ").strip()
-               for line in report.splitlines() if line.startswith("ok  ")}
-    return needed <= granted
+    return permission_preflight(report, mode)[1] is None
 
 
 def main() -> int:
@@ -93,8 +89,9 @@ def main() -> int:
         env = verify_inputs(adapter, client, args.client_sha256)
         report = subprocess.check_output([str(client), "doctor"], env=env, text=True,
                                          stderr=subprocess.DEVNULL, timeout=8)
-        if not required_permissions(report, args.mode):
-            raise SkydiveError("skydive_requires_permissions")
+        _, error = permission_preflight(report, args.mode, log=True)
+        if error:
+            raise SkydiveError(error)
         # The task and permitted text are sent to the worker over stdin, not as
         # worker arguments or through environment variables.
         spec = json.dumps({"policy": vars(policy), "task": args.task, "seconds": args.once})
