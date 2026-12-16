@@ -51,3 +51,16 @@ def test_copy_token_dispatches_before_port_and_ollama_checks(tmp_path):
     assert result.returncode == 0
     assert result.stdout == "scripts/copy_desktop_token.py\n"
     assert result.stderr == ""
+
+
+def test_default_launcher_starts_only_the_voice_module(tmp_path):
+    (tmp_path / ".env").touch()
+    venv_bin = tmp_path / ".venv" / "bin"
+    venv_bin.mkdir(parents=True)
+    python = venv_bin / "python"
+    python.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+    python.chmod(0o755)
+    result = invoke_without_setup(tmp_path)
+    assert result.returncode == 0
+    assert result.stdout.splitlines() == ["-m", "app.desktop_voice"]
+    assert result.stderr == ""

@@ -3,8 +3,8 @@ set -euo pipefail
 cd "$(cd "$(dirname "$0")" && pwd)"
 usage() {
   printf '%s\n' \
-    'Usage: ./run.sh [phone|login|test|install-daemon|uninstall-daemon|status|start-daemon|token-refresh|copy-token|--copy-token]' \
-    'Run with no arguments to start the desktop service. Use phone for the companion.' \
+    'Usage: ./run.sh [voice|desktop|phone|login|test|install-daemon|uninstall-daemon|status|start-daemon|token-refresh|copy-token|--copy-token]' \
+    'Run with no arguments (or voice) for the terminal agent. Use desktop for the browser UI.' \
     'Use --copy-token to copy the desktop token at startup, or copy-token if already running.'
 }
 
@@ -15,13 +15,17 @@ fi
 
 case "${1:-}" in
   -h|--help|help) usage; exit 0 ;;
-  ''|phone|login|test|install-daemon|uninstall-daemon|status|start-daemon|token-refresh|copy-token|--copy-token) ;;
+  ''|voice|desktop|phone|login|test|install-daemon|uninstall-daemon|status|start-daemon|token-refresh|copy-token|--copy-token) ;;
   *) printf '%s\n' 'Unknown launcher command.' >&2; usage >&2; exit 2 ;;
 esac
 
 export PATH="/usr/local/bin:/opt/homebrew/bin:/Applications/Tailscale.app/Contents/MacOS:$PATH"
 [ -f .env ] || { echo "Missing .env - run ./setup.sh first" >&2; exit 1; }
 [ -d .venv ] || { echo "Missing .venv - run ./setup.sh first" >&2; exit 1; }
+
+if [ -z "${1:-}" ] || [ "$1" = "voice" ]; then
+  exec .venv/bin/python -m app.desktop_voice
+fi
 
 if [ "${1:-}" = "copy-token" ]; then
   exec .venv/bin/python scripts/copy_desktop_token.py
@@ -138,7 +142,7 @@ case "${1:-}" in
     set -e
     exit $STATUS
     ;;
-  ''|--copy-token)
+  desktop|--copy-token)
     if [ "${1:-}" = "--copy-token" ]; then
       .venv/bin/python scripts/copy_desktop_token.py
     fi
