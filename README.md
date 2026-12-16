@@ -24,7 +24,16 @@ different permissions and separate pairing tokens.
 
 Maintained by [Reyansh Dixit](https://github.com/rriyansh), with related projects in the [portfolio](https://iamreyansh.online/).
 
-## Quickstart & run commands
+## Terminal voice and vision
+
+`./run.sh` now starts the terminal agent instead of the desktop web server.
+Use speech input, spoken replies, or ask about one selected part of the screen.
+See the [voice setup, privacy limits, and verification guide](docs/VOICE_AND_VISION.md).
+The optional browser desk is still available with `./run.sh desktop`; the phone
+companion is unchanged. Terminal mode answers and guides; it does not click,
+type, or execute instructions it sees on screen.
+
+## Optional browser desk: quickstart & run commands
 
 Requires macOS, Git, Python 3.12, and Ollama. Use a fresh clone, and keep
 the workspace separate from personal files or other projects. The steps
@@ -56,7 +65,7 @@ If Ollama is not already running, start it in a separate terminal with
 
 ```sh
 ollama pull qwen3:4b
-./run.sh
+./run.sh desktop
 ```
 
 Open **`http://127.0.0.1:8765`** on your Mac. Enter the local
@@ -66,7 +75,7 @@ or include it in screenshots. For an existing checkout, pull with
 existing `.env`; do not replace it with the sample.
 
 **Copy the desktop access token on your Mac:** Use `./run.sh --copy-token`
-instead of `./run.sh` to copy `APP_TOKEN` as the server starts. If the server is
+instead of `./run.sh desktop` to copy `APP_TOKEN` as the server starts. If the server is
 already running, use `./run.sh copy-token` in another terminal. Paste into the
 local desktop login field. This replaces the macOS clipboard without printing
 the token; it never copies `PHONE_TOKEN` and is off unless you request it.
