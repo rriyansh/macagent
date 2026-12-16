@@ -4,8 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
-    # Also validate the supervised workflow PR while it is stacked on #19.
-    branches: [main, 'feat/skydive-control-desk']
+    # Validate feature PRs while they are stacked on the desktop redesign.
+    branches: [main, 'feat/skydive-control-desk', 'feat/skydive-supervised-workflow']
   schedule:
     - cron: "43 5 * * 2"
   workflow_dispatch:

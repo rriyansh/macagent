@@ -6,7 +6,7 @@ This is a clean-room implementation based on documented user behavior. It does n
 
 | Workflow | OpenAI Skydive | Valen Open Skydive | Mac Agent |
 | --- | --- | --- | --- |
-| Start | A native overlay and shortcut accept typing or voice; the user can give new instructions during a run. | Text and local speech recognition, desktop controls, and a separate offline practice canvas. | A loopback browser desk, typed tasks and draft-only dictation on supported browsers. Use the next draft after stopping or finishing the current run. No background listening or global shortcut. |
+| Start | A native overlay and shortcut accept typing or voice; the user can give new instructions during a run. | Text and local speech recognition, desktop controls, and a separate offline practice canvas. | A loopback browser desk, typed tasks and draft-only dictation on supported browsers. Use the next draft after stopping or finishing the current run. No background listening or global shortcut. The browser can preview a user-selected display source without sending its frames to the model. |
 | Observe | Permissioned continuous desktop video is fed to the model; the native overlay can point at controls or draw guidance. | Local OCR, visual target guidance, and optional providers whose data handling varies by mode. | Tool evidence and the run timeline are visible locally. Optional native code is default-off and app-scoped. The existing phone window preview is read-only, separately authorized, and bound to a single approved window. No desktop-wide capture or native drawing overlay. |
 | Plan and act | The user can ask for guidance or action. The system can drive apps and has safeguards before sensitive actions. | An action can be previewed and explicitly approved; users can take over. Guide-only mode is separate from executing a click. | A local Ollama model proposes registered tools. Changes use the existing approval gate, not a generic mouse or keyboard bridge. An approval is single-use and time-bound; it executes the selected action, not an entire paused run. |
 | Stop | The native Stop control ends the current task; user input can preempt it. Stop, mute, and minimize have distinct meanings. | Pointer activity and a stop gesture can interrupt desktop actions. | Stop is attached to the authenticated desktop task and invalidates its unapproved proposals. The run stops at a safe boundary, not at an arbitrary native instruction. No global pointer takeover or rollback of already-dispatched actions. |
@@ -38,3 +38,16 @@ See the [architecture](ARCHITECTURE.md), [security policy](../SECURITY.md), and 
 | Physical Mac | Verify the installed macOS version, then test allowed benign apps with Screen Recording and Accessibility independently denied, granted and revoked. A closed, replaced, or no-longer-authorized window must not continue streaming. Never require Full Disk Access just to try the workflow. |
 
 For a native preview or local pointer overlay in a later change, capture only an explicitly selected allowed window, stop on a scope change, and keep frames in memory rather than logging or transmitting them. Confirm macOS permission behavior on real hardware before promoting that feature. Neither a Chromium run nor an emulated native backend establishes Intel Mac compatibility.
+
+
+### Live session production checks
+
+- Screen preview uses the [browser screen-source picker](https://www.w3.org/TR/screen-capture/).
+  No captured frame leaves the `video` element for analysis, persistence, or streaming.
+  The optional native one-window workflow is separate and unchanged.
+- Dictation requires [an on-device language pack](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition/available_static).
+  Interim results are display-only; finalized speech stays in the draft until Send.
+- To verify on your Mac: open the loopback desk, choose a non-sensitive window,
+  check that it updates as you move that window, then stop sharing via the
+  browser and confirm the preview clears. Select English (India) or Hindi, speak
+  a test task, confirm no task starts until Send, and switch tabs to stop the mic.
