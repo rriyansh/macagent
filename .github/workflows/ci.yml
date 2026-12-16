@@ -1,7 +1,7 @@
 name: Verify Mac Agent source
 on:
   push:
-    branches: [main, feat/phase3-local-preview, feat/byok-live-session]
+    branches: [main, feat/phase3-local-preview, feat/byok-live-session, feat/skydive-parity]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -17,7 +17,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Verify desktop and phone UI
-        run: node --test tests/test_desktop_ui.cjs tests/test_phone_ui.cjs tests/test_practice_ui.cjs
+        run: node --test tests/test_desktop_ui.cjs tests/test_phone_ui.cjs tests/test_practice_ui.cjs tests/test_parity_overlay.cjs
       - name: Check launcher and setup syntax
         run: bash -n setup.sh && bash -n run.sh
       - name: Compile Python sources without running them
