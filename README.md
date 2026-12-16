@@ -65,6 +65,35 @@ or include it in screenshots. For an existing checkout, pull with
 `git pull --ff-only origin main` and restart the launchers. Keep the
 existing `.env`; do not replace it with the sample.
 
+### Desktop control desk
+
+Start with a typed task or a starter card. Cards and recent commands fill
+the draft without sending it. Use **Send** or Enter, with Shift+Enter for
+a new line. Recent command text is saved in this browser, so only use a
+trusted browser profile. Enter used to pick an input-method (IME) candidate does not
+submit, and you can keep editing a draft during an earlier task.
+
+The **Run activity** panel shows live events from the desktop service.
+Tool calls and results appear in the conversation, and any proposed
+state-changing action is shown with its arguments and separate Approve
+and Deny buttons. Resolve pending reviews before starting another task
+or a new session. **Stop receiving** disconnects the browser's task
+stream; it does not undo or guarantee interruption of OS work already
+dispatched. It does not approve or deny pending proposals.
+
+**Check connection** checks the local Ollama model without sending a
+task. Dictation is shown only in browsers that support browser-managed
+on-device speech recognition. It needs microphone permission and an
+installed language pack; transcripts fill the draft and are never
+submitted automatically. There is no network speech fallback.
+
+The interface takes design cues from the live activity and owner review
+flows of [Open Skydive](https://valen-team.github.io/open-skydive/) and
+[OpenAI Skydive](https://openai.com/index/meet-skydive/). It does not add
+full-screen capture, native mouse takeover, or arbitrary keyboard
+control. It leaves the optional scoped native tools and the separate
+iPhone companion unchanged.
+
 ### Readiness and model selection
 
 ```sh
