@@ -40,6 +40,10 @@ class Action:
         return f"{self.kind}{detail} in {self.app}"
 
 
+class InputDeclined(InputError):
+    """The owner declined an individual action."""
+
+
 def parse(command: str) -> Action:
     if len(command) > 1024:
         raise InputError("Input command is too long.")
@@ -200,13 +204,15 @@ def interactive(command: str, *, backend=None, wait=time.sleep) -> str:
     return review_action(action, backend=backend, wait=wait)
 
 
-def review_action(action: Action, *, backend=None, wait=time.sleep) -> str:
+def review_action(action: Action, *, backend=None, wait=time.sleep, raise_on_decline=False) -> str:
     if backend is None and (sys.platform != "darwin" or not sys.stdin.isatty()):
         raise InputError("Run this interactively from Terminal on your Mac.")
     backend = backend if backend is not None else MacInput()
     backend.check_permission()
     print("Review:", action.describe(), flush=True)
     if input("Type GO to approve this one action: ").strip() != "GO":
+        if raise_on_decline:
+            raise InputDeclined("Cancelled. Nothing sent.")
         return "Cancelled. Nothing sent."
     print(f"Switch to {action.app} now. Dispatch in 4 seconds. Ctrl+C in Terminal cancels.", flush=True)
     try:

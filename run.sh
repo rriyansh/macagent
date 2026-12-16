@@ -3,11 +3,20 @@ set -euo pipefail
 cd "$(cd "$(dirname "$0")" && pwd)"
 usage() {
   printf '%s\n' \
-    'Usage: ./run.sh [voice|control|desktop|phone|login|test|install-daemon|uninstall-daemon|status|start-daemon|token-refresh|copy-token|--copy-token]' \
+    'Usage: ./run.sh [doctor|rehearse|voice|control|desktop|phone|login|test|install-daemon|uninstall-daemon|status|start-daemon|token-refresh|copy-token|--copy-token]' \
     'Run with no arguments (or voice) for the terminal agent. Use desktop for the browser UI.' \
     'Use --copy-token to copy the desktop token at startup, or copy-token if already running.'
 }
 
+# Readiness and previews can run before setup, without Ollama or keys.
+case "${1:-}" in
+  doctor|rehearse)
+    if [ -x .venv/bin/python ]; then
+      exec .venv/bin/python -m app.control_rehearsal "$@"
+    fi
+    exec python3 -m app.control_rehearsal "$@"
+    ;;
+esac
 if (( $# > 1 )); then
   usage >&2
   exit 2

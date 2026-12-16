@@ -32,7 +32,8 @@ See the [voice setup, privacy limits, and verification guide](docs/VOICE_AND_VIS
 The optional browser desk is still available with `./run.sh desktop`; the phone
 companion is unchanged. The model answers and guides but cannot run input actions. For opt-in,
 one-action-at-a-time control in Finder, Notes, or TextEdit, see the
-[mouse and keyboard guide](docs/MOUSE_AND_KEYBOARD.md).
+[mouse and keyboard guide](docs/MOUSE_AND_KEYBOARD.md). Run `./run.sh doctor`
+for setup checks or `./run.sh rehearse` for an offline sample before granting permissions.
 
 ## Optional browser desk: quickstart & run commands
 
