@@ -1,4 +1,4 @@
-"""Phase 1 only: pinned Open Skydive through a synthetic local worker."""
+"""Pinned Open Skydive rehearsal and opt-in local Drive practice."""
 from __future__ import annotations
 
 import argparse
@@ -13,6 +13,7 @@ import sys
 from typing import Literal
 
 from .mock_backend import DEMO_REQUEST
+from .drive_policy import REQUEST
 
 
 PIN = "e6b7af6dabd70ba81b14d096725f147a3d99dc8f"
@@ -31,6 +32,7 @@ class SkydiveError(Exception):
 class CommandVerdict:
     line: str
     verdict: str
+    elapsed_ms: float | None = None
 
 
 @dataclass(frozen=True)
@@ -39,7 +41,7 @@ class TaskResult:
     commands: tuple[CommandVerdict, ...]
     status: str
     elapsed_ms: int
-    backend_used: Literal["mock"]
+    backend_used: Literal["mock", "quartz"]
     input_events_sent: int
     gate_calls: int
     mapped_events: int
@@ -72,13 +74,18 @@ class SkydiveAdapter:
             "backend_used": "mock" if self.engine == "dry_run" else None,
             "upstream_commit": PIN,
             "native": NATIVE,
-            "live_supported": False,
+            "live_supported": False,  # No native verification yet.
+            "drive_preview_available": self.engine == "live" and sys.platform == "darwin",
         }
 
     def _worker(self, operation: str) -> dict:
         self._require_dry_run()
+        return self._invoke_worker(operation)
+
+    def _invoke_worker(self, operation: str) -> dict:
+        drive = operation == "drive"
         if not self.python.is_file() or not (self.upstream / "src/openskydive/__init__.py").is_file():
-            raise SkydiveError("skydive_pinned_venv_required")
+            raise SkydiveError("skydive_requires_upstream" if drive else "skydive_pinned_venv_required")
         git_env = {"PATH": os.defpath, "HOME": str(self.upstream), "GIT_OPTIONAL_LOCKS": "0", "GIT_CONFIG_NOSYSTEM": "1"}
         try:
             head = subprocess.check_output(
@@ -90,14 +97,14 @@ class SkydiveAdapter:
                 env=git_env, stderr=subprocess.DEVNULL, text=True, timeout=5,
             )
         except (OSError, subprocess.SubprocessError) as exc:
-            raise SkydiveError("skydive_upstream_checkout_invalid") from exc
+            raise SkydiveError("skydive_requires_upstream" if drive else "skydive_upstream_checkout_invalid") from exc
         if head != PIN or dirty:
-            raise SkydiveError("skydive_upstream_pin_mismatch")
+            raise SkydiveError("skydive_requires_upstream" if drive else "skydive_upstream_pin_mismatch")
         try:
             result = subprocess.run(
-                [str(self.python), "-I", str(Path(__file__).with_name("upstream_worker.py")),
+                [str(self.python), "-I", str(Path(__file__).with_name("drive_worker.py" if drive else "upstream_worker.py")),
                  operation, str(self.upstream / "src")],
-                cwd=self.upstream, env={"PATH": os.defpath, "HOME": str(self.upstream)},
+                cwd=self.upstream, env={"PATH": os.defpath, "HOME": str(Path.home() if drive else self.upstream)},
                 capture_output=True, text=True, check=True, timeout=15,
             )
             data = json.loads(result.stdout)
@@ -105,9 +112,44 @@ class SkydiveAdapter:
                 raise ValueError()
             return data
         except (OSError, subprocess.SubprocessError, ValueError) as exc:
-            raise SkydiveError("skydive_dry_run_worker_failed") from exc
+            raise SkydiveError("skydive_live_worker_failed" if drive else "skydive_dry_run_worker_failed") from exc
 
-    def run_task(self, request: str, mode: Mode = "dry_run") -> TaskResult:
+    def _drive_task(self, request: str, mode: Mode, confirmed: bool) -> TaskResult:
+        if self.engine == "off":
+            raise SkydiveError("skydive_engine_off")
+        if self.engine != "live":
+            raise SkydiveError("skydive_live_flag_required")
+        if sys.platform != "darwin":
+            raise SkydiveError("skydive_requires_macos")
+        if mode in {"background", "guide"}:
+            raise SkydiveError(f"skydive_{mode}_requires_upstream_app_client")
+        if confirmed is not True:
+            raise SkydiveError("skydive_live_not_confirmed")
+        if request != REQUEST:
+            raise SkydiveError("skydive_live_practice_request_only")
+        if os.getenv("OPENSKYDIVE_PROVIDER", "fake:") not in {"fake:", "fake:demo"}:
+            raise SkydiveError("skydive_live_offline_only")
+        data = self._invoke_worker("drive")
+        if isinstance(data.get("error"), str) and data["error"] in {
+            "skydive_requires_permissions", "skydive_requires_upstream", "skydive_requires_textedit",
+            "skydive_password_field_blocked", "skydive_input_interrupted", "skydive_audit_unavailable",
+            "skydive_input_unverified",
+        }:
+            raise SkydiveError(data["error"])
+        try:
+            commands = tuple(CommandVerdict(**row) for row in data["commands"])
+            if (tuple(command.line for command in commands) != ("type", "done")
+                    or any(command.verdict != "allow" for command in commands)
+                    or data["input_events_sent"] != 2 or data["status"] != "done"):
+                raise ValueError()
+            return TaskResult(REQUEST, commands, "done", data["elapsed_ms"], "quartz",
+                              data["input_events_sent"], len(commands), 1)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SkydiveError("skydive_invalid_worker_result") from exc
+
+    def run_task(self, request: str, mode: Mode = "dry_run", *, confirmed: bool | None = None) -> TaskResult:
+        if confirmed is not None and mode != "dry_run":
+            return self._drive_task(request, mode, confirmed)
         self._require_dry_run(mode)
         # Synthetic fixture only. Never send or log user-supplied request text in Phase 1.
         if request.strip().casefold() != DEMO_REQUEST.casefold():
@@ -140,13 +182,26 @@ class SkydiveAdapter:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--health", action="store_true")
+    parser.add_argument("--live", action="store_true", help="Confirm one fixed TextEdit practice action")
+    parser.add_argument("--mode", choices=("live", "background", "guide"), default="live")
     args = parser.parse_args()
     try:
         adapter = SkydiveAdapter()
         if args.health:
             payload = adapter.health()
+        elif adapter.engine == "live" or args.live:
+            if adapter.engine == "live" and args.live and sys.platform == "darwin" and args.mode == "live":
+                if not sys.stdin.isatty() or not sys.stderr.isatty():
+                    raise SkydiveError("skydive_live_not_confirmed")
+                print("Switch to an empty disposable TextEdit document now (5 seconds). Ctrl+C to cancel.", file=sys.stderr)
+                import time
+                time.sleep(5)
+            payload = asdict(adapter.run_task(REQUEST, mode=args.mode, confirmed=args.live))
         else:
             payload = asdict(adapter.run_task(DEMO_REQUEST))
+        for step in payload.get("commands", ()):
+            if step.get("elapsed_ms") is None:
+                step.pop("elapsed_ms", None)
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return 0 if args.health or payload["status"] == "done" else 1
     except SkydiveError as exc:
