@@ -13,6 +13,9 @@ class ParityFlags:
     capture: bool = False
     overlay: bool = False
     voice: bool = False
+    input: bool = False
+    takeover: bool = False
+    usage_meter: bool = False
 
     @classmethod
     def read(cls, values: Mapping[str, str] | None = None) -> ParityFlags:
@@ -24,4 +27,7 @@ class ParityFlags:
             config.get("SKYDIVE_LIVE_CAPTURE") == "on",
             config.get("SKYDIVE_OVERLAY") == "on",
             config.get("SKYDIVE_VOICE") == "on",
+            config.get("SKYDIVE_INPUT") == "on",
+            config.get("SKYDIVE_TAKEOVER") == "on",
+            config.get("SKYDIVE_USAGE_METER") == "on",
         )
