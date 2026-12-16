@@ -176,6 +176,24 @@ class LatencyPersistenceTests(unittest.TestCase):
         self.assertEqual(summary["first_frame_latency_avg_ms"], 50.0)
         self.assertEqual(summary["first_action_latency_avg_ms"], 800.0)
 
+    def test_summary_with_no_frames_does_not_divide_by_zero(self):
+        tracker = LatencyRegistry.get("session-1")
+        tracker.record_sample()  # total_frames == 0
+        summary = get_latency_summary()
+        self.assertEqual(summary["samples"], 1)
+        self.assertIsNone(summary["frame_drop_rate"])
+        self.assertIsNone(summary["target_met"])
+
+    def test_action_gap_needs_a_frame_after_the_action(self):
+        tracker = LatencyTracker("session-1")
+        tracker.mark_frame()
+        tracker.mark_action()
+        sample = tracker.record_sample()
+        # No frame has arrived after the action yet, so there is no
+        # action-to-next-frame gap to report (the old code reported
+        # the reverse frame-to-action interval instead).
+        self.assertIsNone(sample.action_to_next_frame_ms)
+
     def test_get_latency_summary_empty(self):
         import os
         from pathlib import Path

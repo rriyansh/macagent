@@ -5,15 +5,13 @@ Persists last 100 samples per session. Target: first action after first frame < 
 """
 from __future__ import annotations
 
-import asyncio
 import json
 import os
 import threading
 import time
 from collections import deque
-from dataclasses import dataclass, asdict, field
+from dataclasses import dataclass, asdict
 from pathlib import Path
-from typing import Literal
 
 
 MAX_SAMPLES = 100
@@ -49,6 +47,10 @@ class LatencyTracker:
         self._session_start = time.monotonic()
         self._backend = "unknown"
         self._provider = "unknown"
+        self._first_frame_latency: float | None = None
+        self._first_action_latency: float | None = None
+        self._last_action_to_frame_gap: float | None = None
+        self._awaiting_frame_after_action = False
 
     def set_backend(self, backend: str) -> None:
         with self._lock:
@@ -70,7 +72,12 @@ class LatencyTracker:
             self._frame_count += 1
             if dropped:
                 self._frame_drops += 1
-            self._last_frame_time = time.monotonic()
+            now = time.monotonic()
+            if self._awaiting_frame_after_action and self._last_action_time is not None:
+                # Action-to-next-frame: first frame arriving after an action.
+                self._last_action_to_frame_gap = now - self._last_action_time
+                self._awaiting_frame_after_action = False
+            self._last_frame_time = now
 
     def mark_first_action(self, latency_ms: float) -> None:
         with self._lock:
@@ -81,21 +88,19 @@ class LatencyTracker:
     def mark_action(self) -> None:
         with self._lock:
             self._action_count += 1
-            now = time.monotonic()
-            if self._last_frame_time is not None:
-                self._last_action_to_frame_gap = now - self._last_frame_time
-            self._last_action_time = now
+            self._last_action_time = time.monotonic()
+            self._awaiting_frame_after_action = True
 
     def record_sample(self) -> LatencySample:
         with self._lock:
             sample = LatencySample(
                 timestamp=time.time(),
                 session_id=self.session_id,
-                first_frame_latency_ms=getattr(self, '_first_frame_latency', None),
-                first_action_latency_ms=getattr(self, '_first_action_latency', None),
+                first_frame_latency_ms=self._first_frame_latency,
+                first_action_latency_ms=self._first_action_latency,
                 frame_drops=self._frame_drops,
-                action_to_next_frame_ms=getattr(self, '_last_action_to_frame_gap', None) * 1000
-                if getattr(self, '_last_action_to_frame_gap', None) is not None else None,
+                action_to_next_frame_ms=(self._last_action_to_frame_gap * 1000
+                                         if self._last_action_to_frame_gap is not None else None),
                 total_frames=self._frame_count,
                 total_actions=self._action_count,
                 backend=self._backend,
@@ -155,7 +160,7 @@ def save_samples(samples: list[LatencySample]) -> None:
         with path.open("a") as f:
             for sample in samples:
                 f.write(json.dumps(asdict(sample)) + "\n")
-    except Exception:
+    except OSError:
         pass
 
 
@@ -173,7 +178,7 @@ def load_samples(limit: int = MAX_SAMPLES) -> list[LatencySample]:
             data = json.loads(line)
             samples.append(LatencySample(**data))
         return samples
-    except Exception:
+    except (OSError, ValueError, TypeError):
         return []
 
 
@@ -193,17 +198,22 @@ def get_latency_summary() -> dict:
     valid_first_action = [s.first_action_latency_ms for s in samples if s.first_action_latency_ms is not None]
     valid_gaps = [s.action_to_next_frame_ms for s in samples if s.action_to_next_frame_ms is not None]
 
-    target_met = None
-    if valid_first_frame and valid_first_action:
-        # Target: first action after first frame under 1s
-        combined = [f + a for f, a in zip(valid_first_frame, valid_first_action)]
-        target_met = sum(1 for c in combined if c < 1000) / len(combined) if combined else 0
+    # Target: first action after first frame under 1s. Pair the two
+    # latencies within each sample; zipping independently-filtered
+    # lists pairs values from different sessions.
+    paired = [(s.first_frame_latency_ms, s.first_action_latency_ms) for s in samples
+              if s.first_frame_latency_ms is not None
+              and s.first_action_latency_ms is not None]
+    target_met = (sum(1 for frame, action in paired if frame + action < 1000) / len(paired)
+                  if paired else None)
+    total_frames = sum(s.total_frames for s in samples)
 
     return {
         "samples": len(samples),
         "first_frame_latency_avg_ms": sum(valid_first_frame) / len(valid_first_frame) if valid_first_frame else None,
         "first_action_latency_avg_ms": sum(valid_first_action) / len(valid_first_action) if valid_first_action else None,
-        "frame_drop_rate": sum(s.frame_drops for s in samples) / sum(s.total_frames for s in samples) if samples else None,
+        "frame_drop_rate": (sum(s.frame_drops for s in samples) / total_frames
+                            if total_frames else None),
         "action_to_frame_gap_avg_ms": sum(valid_gaps) / len(valid_gaps) if valid_gaps else None,
         "target_met": target_met,
     }
