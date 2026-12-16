@@ -130,3 +130,44 @@ def test_known_status_has_next_step_and_unknown_text_is_not_rendered():
 
     assert "Screen Recording" in session_hint("frame_capture_blocked").next_step
     assert session_hint("unexpected provider response containing private text") is None
+
+
+@private_fs
+def test_capture_history_keeps_only_latest_100_numeric_samples(tmp_path):
+    from app.live_session.live_capture import CaptureMetrics
+    from app.live_session.preferences import CaptureMetricsStore
+
+    directory = tmp_path.resolve() / "private"
+    store = CaptureMetricsStore(directory)
+    assert store.read_metrics() == ()
+    assert not directory.exists()
+    for index in range(103):
+        store.record_metrics(CaptureMetrics(index, None, 1, 2, None, 3))
+
+    samples = CaptureMetricsStore(directory).read_metrics()
+    assert [sample.first_frame_ms for sample in samples] == list(range(3, 103))
+    path = directory / "capture-metrics.json"
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert json.loads(path.read_bytes())[1][0] == [3, None, 1, 2, None, 3]
+    assert list(directory.iterdir()) == [path]
+    assert store.load() == LivePreferences()
+
+
+@private_fs
+def test_capture_history_rejects_non_numeric_and_unsafe_files(tmp_path):
+    from app.live_session.live_capture import CaptureMetrics
+    from app.live_session.preferences import CaptureMetricsStore
+
+    directory = tmp_path.resolve() / "private"
+    store = CaptureMetricsStore(directory)
+    with pytest.raises(PreferencesError, match="invalid_capture_metrics"):
+        store.record_metrics(CaptureMetrics(b"not media storage", None, 1, 2, None, 3))
+    assert not directory.exists()
+
+    source = tmp_path / "unrelated"
+    source.write_text("untouched")
+    directory.mkdir(mode=0o700)
+    (directory / "capture-metrics.json").symlink_to(source)
+    with pytest.raises(PreferencesError, match="capture_metrics_write_failed"):
+        store.record_metrics(CaptureMetrics(2, None, 1, 2, None, 3))
+    assert source.read_text() == "untouched"
