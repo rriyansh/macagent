@@ -1,0 +1,227 @@
+"""Latency measurement for live capture and action pipelines.
+
+Tracks: first-frame latency, first-action latency, frame drops, action-to-next-frame gap.
+Persists last 100 samples per session. Target: first action after first frame < 1s on local provider.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import threading
+import time
+from collections import deque
+from dataclasses import dataclass, asdict, field
+from pathlib import Path
+from typing import Literal
+
+
+MAX_SAMPLES = 100
+LATENCY_DIR = Path.home() / ".macagent" / "latency"
+
+
+@dataclass(frozen=True)
+class LatencySample:
+    timestamp: float
+    session_id: str
+    first_frame_latency_ms: float | None = None
+    first_action_latency_ms: float | None = None
+    frame_drops: int = 0
+    action_to_next_frame_ms: float | None = None
+    total_frames: int = 0
+    total_actions: int = 0
+    backend: str = "unknown"
+    provider: str = "unknown"
+
+
+class LatencyTracker:
+    def __init__(self, session_id: str):
+        self.session_id = session_id
+        self._lock = threading.RLock()
+        self._samples: deque[LatencySample] = deque(maxlen=MAX_SAMPLES)
+        self._first_frame_time: float | None = None
+        self._first_action_time: float | None = None
+        self._last_frame_time: float | None = None
+        self._last_action_time: float | None = None
+        self._frame_count = 0
+        self._action_count = 0
+        self._frame_drops = 0
+        self._session_start = time.monotonic()
+        self._backend = "unknown"
+        self._provider = "unknown"
+
+    def set_backend(self, backend: str) -> None:
+        with self._lock:
+            self._backend = backend
+
+    def set_provider(self, provider: str) -> None:
+        with self._lock:
+            self._provider = provider
+
+    def mark_first_frame(self, latency_ms: float) -> None:
+        with self._lock:
+            if self._first_frame_time is None:
+                self._first_frame_time = time.monotonic()
+                # Store the latency from session start to first frame
+                self._first_frame_latency = latency_ms
+
+    def mark_frame(self, dropped: bool = False) -> None:
+        with self._lock:
+            self._frame_count += 1
+            if dropped:
+                self._frame_drops += 1
+            self._last_frame_time = time.monotonic()
+
+    def mark_first_action(self, latency_ms: float) -> None:
+        with self._lock:
+            if self._first_action_time is None:
+                self._first_action_time = time.monotonic()
+                self._first_action_latency = latency_ms
+
+    def mark_action(self) -> None:
+        with self._lock:
+            self._action_count += 1
+            now = time.monotonic()
+            if self._last_frame_time is not None:
+                self._last_action_to_frame_gap = now - self._last_frame_time
+            self._last_action_time = now
+
+    def record_sample(self) -> LatencySample:
+        with self._lock:
+            sample = LatencySample(
+                timestamp=time.time(),
+                session_id=self.session_id,
+                first_frame_latency_ms=getattr(self, '_first_frame_latency', None),
+                first_action_latency_ms=getattr(self, '_first_action_latency', None),
+                frame_drops=self._frame_drops,
+                action_to_next_frame_ms=getattr(self, '_last_action_to_frame_gap', None) * 1000
+                if getattr(self, '_last_action_to_frame_gap', None) is not None else None,
+                total_frames=self._frame_count,
+                total_actions=self._action_count,
+                backend=self._backend,
+                provider=self._provider,
+            )
+            self._samples.append(sample)
+            return sample
+
+    def get_samples(self) -> list[LatencySample]:
+        with self._lock:
+            return list(self._samples)
+
+    def get_latest(self) -> LatencySample | None:
+        with self._lock:
+            return self._samples[-1] if self._samples else None
+
+    def clear(self) -> None:
+        with self._lock:
+            self._samples.clear()
+
+
+class LatencyRegistry:
+    _trackers: dict[str, LatencyTracker] = {}
+    _lock = threading.RLock()
+
+    @classmethod
+    def get(cls, session_id: str) -> LatencyTracker:
+        with cls._lock:
+            if session_id not in cls._trackers:
+                cls._trackers[session_id] = LatencyTracker(session_id)
+            return cls._trackers[session_id]
+
+    @classmethod
+    def remove(cls, session_id: str) -> None:
+        with cls._lock:
+            cls._trackers.pop(session_id, None)
+
+    @classmethod
+    def get_all_samples(cls) -> list[LatencySample]:
+        with cls._lock:
+            all_samples = []
+            for tracker in cls._trackers.values():
+                all_samples.extend(tracker.get_samples())
+            return sorted(all_samples, key=lambda s: s.timestamp)[-MAX_SAMPLES:]
+
+
+def enabled() -> bool:
+    return os.getenv("SKYDIVE_LATENCY", "off") == "on"
+
+
+def save_samples(samples: list[LatencySample]) -> None:
+    if not enabled():
+        return
+    LATENCY_DIR.mkdir(parents=True, exist_ok=True)
+    path = LATENCY_DIR / "latency.jsonl"
+    try:
+        with path.open("a") as f:
+            for sample in samples:
+                f.write(json.dumps(asdict(sample)) + "\n")
+    except Exception:
+        pass
+
+
+def load_samples(limit: int = MAX_SAMPLES) -> list[LatencySample]:
+    if not enabled():
+        return []
+    path = LATENCY_DIR / "latency.jsonl"
+    if not path.is_file():
+        return []
+    try:
+        with path.open() as f:
+            lines = f.readlines()[-limit:]
+        samples = []
+        for line in lines:
+            data = json.loads(line)
+            samples.append(LatencySample(**data))
+        return samples
+    except Exception:
+        return []
+
+
+def get_latency_summary() -> dict:
+    samples = LatencyRegistry.get_all_samples()
+    if not samples:
+        return {
+            "samples": 0,
+            "first_frame_latency_avg_ms": None,
+            "first_action_latency_avg_ms": None,
+            "frame_drop_rate": None,
+            "action_to_frame_gap_avg_ms": None,
+            "target_met": None,
+        }
+
+    valid_first_frame = [s.first_frame_latency_ms for s in samples if s.first_frame_latency_ms is not None]
+    valid_first_action = [s.first_action_latency_ms for s in samples if s.first_action_latency_ms is not None]
+    valid_gaps = [s.action_to_next_frame_ms for s in samples if s.action_to_next_frame_ms is not None]
+
+    target_met = None
+    if valid_first_frame and valid_first_action:
+        # Target: first action after first frame under 1s
+        combined = [f + a for f, a in zip(valid_first_frame, valid_first_action)]
+        target_met = sum(1 for c in combined if c < 1000) / len(combined) if combined else 0
+
+    return {
+        "samples": len(samples),
+        "first_frame_latency_avg_ms": sum(valid_first_frame) / len(valid_first_frame) if valid_first_frame else None,
+        "first_action_latency_avg_ms": sum(valid_first_action) / len(valid_first_action) if valid_first_action else None,
+        "frame_drop_rate": sum(s.frame_drops for s in samples) / sum(s.total_frames for s in samples) if samples else None,
+        "action_to_frame_gap_avg_ms": sum(valid_gaps) / len(valid_gaps) if valid_gaps else None,
+        "target_met": target_met,
+    }
+
+
+if __name__ == "__main__":
+    import sys
+    if len(sys.argv) > 1 and sys.argv[1] == "summary":
+        print(json.dumps(get_latency_summary(), indent=2))
+    else:
+        tracker = LatencyTracker("test")
+        tracker.set_backend("skydive")
+        tracker.set_provider("local")
+        time.sleep(0.01)
+        tracker.mark_first_frame(50.0)
+        tracker.mark_frame()
+        tracker.mark_frame()
+        tracker.mark_first_action(800.0)
+        tracker.mark_action()
+        tracker.record_sample()
+        print(json.dumps(asdict(tracker.get_latest()), indent=2))
