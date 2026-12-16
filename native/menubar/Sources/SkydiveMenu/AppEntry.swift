@@ -27,6 +27,12 @@ final class MenuDelegate: NSObject, NSApplicationDelegate {
         let forgetKey = NSMenuItem(title: "Forget saved OpenAI key", action: #selector(forgetSavedKey), keyEquivalent: "")
         forgetKey.target = self
         menu.addItem(forgetKey)
+        let saveGemini = NSMenuItem(title: "Set Gemini API key…", action: #selector(configureGeminiKey), keyEquivalent: "")
+        saveGemini.target = self
+        menu.addItem(saveGemini)
+        let forgetGemini = NSMenuItem(title: "Forget saved Gemini key", action: #selector(forgetGeminiKey), keyEquivalent: "")
+        forgetGemini.target = self
+        menu.addItem(forgetGemini)
         menu.addItem(.separator())
 
         let about = NSMenuItem(title: "About This Preview", action: #selector(showAbout), keyEquivalent: "")
@@ -39,9 +45,12 @@ final class MenuDelegate: NSObject, NSApplicationDelegate {
         item.menu = menu
     }
 
-    @objc private func configureKey() {
+    @objc private func configureKey() { configure(.openai, name: "OpenAI") }
+    @objc private func configureGeminiKey() { configure(.gemini, name: "Gemini") }
+
+    private func configure(_ provider: ProviderCredentials.Provider, name: String) {
         let alert = NSAlert()
-        alert.messageText = "Save an OpenAI API key"
+        alert.messageText = "Save a \(name) API key"
         alert.informativeText = "Stores the key in the local macOS Keychain. This preview makes no API call."
         let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 24))
         field.placeholderString = "API key"
@@ -52,7 +61,7 @@ final class MenuDelegate: NSObject, NSApplicationDelegate {
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         defer { field.stringValue = "" }
         do {
-            try ProviderCredentials.saveOpenAIKey(field.stringValue)
+            try ProviderCredentials.saveKey(field.stringValue, for: provider)
             notice("Key saved in macOS Keychain.")
         } catch ProviderCredentials.Failure.invalidKey {
             notice("That key format is not supported.")
@@ -61,16 +70,19 @@ final class MenuDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    @objc private func forgetSavedKey() {
+    @objc private func forgetSavedKey() { forget(.openai, name: "OpenAI") }
+    @objc private func forgetGeminiKey() { forget(.gemini, name: "Gemini") }
+
+    private func forget(_ provider: ProviderCredentials.Provider, name: String) {
         let alert = NSAlert()
         alert.messageText = "Remove the local saved key?"
-        alert.informativeText = "This does not revoke the API key at OpenAI."
+        alert.informativeText = "This does not revoke the API key at \(name)."
         alert.addButton(withTitle: "Remove")
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         do {
-            try ProviderCredentials.forgetOpenAIKey()
-            notice("No OpenAI key remains in the app’s Keychain item.")
+            try ProviderCredentials.forgetKey(for: provider)
+            notice("No \(name) key remains in the app’s Keychain item.")
         } catch {
             notice("Keychain unavailable. The saved item may remain.")
         }
