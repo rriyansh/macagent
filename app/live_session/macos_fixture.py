@@ -39,9 +39,9 @@ class _FixtureCapture(MacOSBackend):
         bundle_url, executable_url = candidate.bundleURL(), candidate.executableURL()
         if not bundle_url or not executable_url or Path(str(bundle_url.path())).resolve() != self.bundle:
             raise NativeError("native_fixture_identity_mismatch")
-        executable = Path(str(executable_url.path())).resolve()
+        executable = Path(str(executable_url.path()))
         if (executable != self.bundle / "Contents/MacOS/FixtureApp"
-                or executable.is_symlink() or not executable.is_file()):
+                or executable.resolve() != executable or not executable.is_file()):
             raise NativeError("native_fixture_identity_mismatch")
         with executable.open("rb") as file:
             actual = hashlib.file_digest(file, "sha256").hexdigest()
