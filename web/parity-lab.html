@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mac Agent · Parity Lab</title>
+<style>
+  :root { color-scheme: dark; font: 16px/1.45 system-ui,sans-serif; background:#0e1522; color:#edf2fc }
+  body { max-width:1080px; margin:2rem auto; padding:0 1rem }
+  h1 { margin:0 } p { margin:.4rem 0 1rem; color:#b9c6de }
+  main { display:grid; grid-template-columns:minmax(280px,1fr) minmax(280px,.85fr); gap:1rem }
+  article, aside { background:#17243a; border:1px solid #405371; padding:1rem; border-radius:14px }
+  button,input { padding:.58rem .75rem; border:1px solid #7e9aca; color:inherit; background:#243757; border-radius:7px; font:inherit }
+  button { margin:.16rem; cursor:pointer } button:focus-visible,input:focus-visible { outline:3px solid #ffc875 }
+  h2 { font-size:1rem } output { display:block; margin-top:.6rem; color:#9ef0dc; min-height:1.5em }
+  .surface p { color:#38516c }
+  .surface { position:relative; background:#e9f1fb; color:#193047; border-radius:9px; min-height:250px; padding:.65rem }
+  #ink { position:absolute; inset:0; width:100%; height:100%; pointer-events:none } #ink.enabled { pointer-events:auto }
+  #fixture-text { display:block; padding:.8rem; background:#fff; border-radius:6px; margin:.5rem 0 }
+  dl { display:grid; grid-template-columns:1.2fr 1fr; margin:.5rem 0 } dt,dd { margin:0; padding:.25rem; border-bottom:1px solid #405371 }
+  label input { display:block; width: min(92%,30rem); margin-top:.35rem }
+  @media(max-width:680px) { main { grid-template-columns:1fr } }
+</style>
+<header>
+  <h1>Mac Agent · Parity Lab</h1>
+  <p>Offline mock. No screen recording, mic, native input, provider, or account. Data on this page is synthetic.</p>
+</header>
+<main>
+  <article>
+    <h2>Fixture window</h2>
+    <div class="surface" id="fixture">
+      <strong>Approved synthetic target</strong>
+      <span id="fixture-text">Search</span>
+      <p>Frame <span id="frames">0</span> · Mock frames only</p>
+      <canvas id="ink" width="640" height="310" aria-label="Fixture-only mock overlay"></canvas>
+    </div>
+    <p id="state" role="status">Stopped</p>
+    <div>
+      <button id="stream">Start mock frames</button>
+      <button id="stop">Stop session</button>
+      <button id="minimize">Minimize mock panel</button>
+      <button id="escape">Simulate Escape</button>
+      <button id="takeover">Simulate owner input</button>
+      <button id="resume">Confirm resume</button>
+    </div>
+    <p><output id="events">No action pending.</output></p>
+  </article>
+  <aside>
+    <h2>Mock controls</h2>
+    <div>
+      <button id="mode">Switch to voice</button>
+      <button id="partial">Simulate partial speech</button>
+      <button id="shapes">Draw overlay shapes</button>
+      <button id="clear">Clear all overlays</button>
+      <button id="confirm">Start 3-second review</button>
+      <button id="cancel">Cancel review</button>
+      <button id="usage">Show 50% usage notice</button>
+      <button id="permissions">Show permission matrix</button>
+    </div>
+    <output id="voice">Input: text</output>
+    <output id="meter">Usage: 0% · local mock, not billing</output>
+    <label for="instructions">Custom instructions (mock, not saved)</label>
+    <input id="instructions" maxlength="120" placeholder="Example: explain before acting">
+    <output id="preference">No instruction in this isolated fixture.</output>
+    <dl id="permission-list" hidden>
+      <dt>Screen Recording</dt><dd>Missing (mock)</dd>
+      <dt>Accessibility</dt><dd>OK (mock)</dd>
+      <dt>Post events</dt><dd>Not determined</dd>
+      <dt>Input Monitoring</dt><dd>Not determined</dd>
+      <dt>Microphone</dt><dd>Not asked</dd>
+    </dl>
+  </aside>
+</main>
+<script src="parity_overlay.js"></script>
+<script>
+(() => {
+  'use strict';
+  const get = id => document.getElementById(id);
+  const set = (id, text) => { get(id).textContent = text; };
+  const ink = globalThis.ParityOverlay.createOverlay(get('ink'), {enabled:true});
+  ink.setRegion({x:.03,y:.04,width:.94,height:.92});
+  let frames = 0, ticker, countdown, lastEsc, minimized = false;
+  let phase = 'Stopped', voiceMode = false;
+  let active = false, paused = false;
+  const paintState = () => set('state', phase + (minimized ? ' · minimized' : ''));
+  function cancel(message) {
+    clearInterval(countdown); countdown = null;
+    if (message) set('events', message);
+  }
+  function stop(reason) {
+    active = false; paused = false; lastEsc = undefined;
+    clearInterval(ticker); ticker = null; cancel(reason);
+    phase = 'Stopped'; paintState();
+  }
+  function start() {
+    if (active) return;
+    active = true; paused = false; phase = 'Running'; paintState();
+    set('events', 'Mock frames continue while a simulated action is pending.');
+    ticker = setInterval(() => { if (!paused) set('frames', String(++frames)); }, 350);
+  }
+  function escape() {
+    if (!active) return;
+    const now = performance.now();
+    if (lastEsc !== undefined && now - lastEsc <= 1000) stop('Stopped by double Escape (mock).');
+    else { lastEsc = now; set('events', 'Escape 1 of 2: second press within one second stops the mock.'); }
+  }
+  get('stream').onclick = start;
+  get('stop').onclick = () => stop('Stopped by button (mock).');
+  get('minimize').onclick = () => {
+    minimized = !minimized; paintState();
+    set('events', minimized ? 'Minimized without stopping; count remains visible.' : 'Mock panel restored.');
+  };
+  get('escape').onclick = escape;
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !e.repeat) escape(); });
+  get('takeover').onclick = () => {
+    if (!active) start();
+    paused = true; phase = 'Paused for owner input'; paintState();
+    cancel('Owner took over. The mock invalidated the pending approval.');
+  };
+  get('resume').onclick = () => {
+    if (!active) return;
+    paused = false; phase = 'Running'; paintState();
+    set('events','Resumed explicitly. Previously queued approvals do not revive.');
+  };
+  get('mode').onclick = () => {
+    voiceMode = !voiceMode;
+    set('mode', voiceMode ? 'Switch to text' : 'Switch to voice');
+    set('voice', voiceMode ? 'Input: voice (mock only)' : 'Input: text');
+  };
+  get('partial').onclick = () => {
+    if (!voiceMode) get('mode').click();
+    set('voice','Partial (synthetic): “Show me where…” · old proposal invalidated');
+    cancel('Simulated voice barge-in cancelled stale planning.');
+  };
+  get('shapes').onclick = () => {
+    ink.clearAll();
+    ink.add({kind:'circle',points:[[.12,.30],[.51,.54]],style:{stroke:'#9e4611'}});
+    ink.add({kind:'arrow',points:[[.63,.66],[.46,.48]],style:{stroke:'#084da4'}});
+    ink.add({kind:'text',points:[[.55,.77]],text:'Search field',style:{background:'#084da4'}});
+    get('ink').classList.add('enabled'); set('events', 'Scoped shapes drawn. Hover a shape to dismiss it.');
+  };
+  get('ink').addEventListener('pointermove', e => { const b=e.target.getBoundingClientRect(); ink.pointer('move', [(e.clientX-b.left)/b.width,(e.clientY-b.top)/b.height]); });
+  get('ink').addEventListener('click', e => { const b=e.target.getBoundingClientRect(); ink.pointer('click', [(e.clientX-b.left)/b.width,(e.clientY-b.top)/b.height]); });
+  get('clear').onclick = () => {
+    ink.clearAll();]; get('ink').classList.remove('enabled');
+    set('events','Overlay cleared; no shape data saved.');
+  };
+  get('confirm').onclick = () => {
+    if (!active) start();
+    if (paused) return;
+    cancel(); let remain = 3;
+    set('events','Review: ' + remain + ' seconds · no action can fire');
+    countdown = setInterval(() => {
+      remain--;
+      if (remain <= 0) cancel('Review time elapsed. No action dispatched; fresh approval is required.');
+      else set('events','Review: ' + remain + ' seconds · no action can fire');
+    }, 1000);
+  };
+  get('cancel').onclick = () => cancel('Review cancelled. Zero actions dispatched.');
+  get('usage').onclick = () => {
+    if (!active) start();
+    paused = true; phase = 'Paused at local usage threshold'; paintState();
+    set('meter','Usage: 50% · paused · synthetic, not billing');
+  };
+  get('permissions').onclick = () => { get('permission-list').hidden = false; };
+  get('instructions').addEventListener('input',e => set('preference',
+    e.target.value ? 'Instruction staged in this fixture only. Not sent or stored.' : 'No instruction in this isolated fixture.'));
+  window.addEventListener('pagehide', () => stop());
+})();
+</script>
+</html>
