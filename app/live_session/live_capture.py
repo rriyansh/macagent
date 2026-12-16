@@ -27,6 +27,7 @@ def capture_enabled() -> bool:
 @dataclass(frozen=True)
 class CaptureMetrics:
     first_frame_ms: int | None
+    first_action_after_frame_ms: int | None
     dropped_frames: int
     unchanged_frames: int
     action_to_next_frame_ms: int | None
@@ -37,10 +38,12 @@ class CapturePump:
     """Latest-frame-only buffer; capture runs while a caller awaits an action."""
 
     def __init__(self, source: ExactWindowSource | None, lease: Lease, *,
-                 approved: Callable[[], Lease], clock: Callable[[], float] = monotonic):
+                 approved: Callable[[], Lease], connected: Callable[[], bool] = lambda: True,
+                 clock: Callable[[], float] = monotonic):
         self._source = source
         self._lease = lease
         self._approved = approved
+        self._connected = connected
         self._clock = clock
         self._queue: asyncio.Queue[Frame] = asyncio.Queue(maxsize=1)
         self._task: asyncio.Task[None] | None = None
@@ -49,20 +52,33 @@ class CapturePump:
         self._problem: str | None = None
         self._started = 0.0
         self._first_frame_ms: int | None = None
+        self._first_frame_at: float | None = None
+        self._first_action_after_frame_ms: int | None = None
         self._dropped = self._unchanged = 0
         self._action_started: float | None = None
         self._action_to_next_ms: int | None = None
         self._fps = 1
 
     def metrics(self) -> CaptureMetrics:
-        return CaptureMetrics(self._first_frame_ms, self._dropped, self._unchanged,
+        return CaptureMetrics(self._first_frame_ms, self._first_action_after_frame_ms,
+                              self._dropped, self._unchanged,
                               self._action_to_next_ms, self._fps)
 
     def mark_action_dispatched(self) -> None:
-        if self._task is not None and not self._stopped:
-            self._action_started = self._clock()
+        if self._task is None or self._task.done() or self._stopped:
+            return
+        now = self._clock()
+        self._action_started = now
+        if self._first_frame_at is not None and self._first_action_after_frame_ms is None:
+            self._first_action_after_frame_ms = round((now - self._first_frame_at) * 1000)
 
     def _check(self) -> None:
+        try:
+            connected = self._connected() is True
+        except Exception:
+            connected = False
+        if not connected:
+            raise SessionDenied("capture_disconnected")
         if not capture_enabled():
             raise SessionDenied("skydive_live_capture_disabled")
         if self._source is None or self._lease.window.bundle not in TARGETS:
@@ -112,6 +128,34 @@ class CapturePump:
             self._ready.clear()
             return frame
 
+    async def _capture_checked(self, source: ExactWindowSource) -> Frame:
+        window = self._lease.window
+
+        async def read() -> Frame:
+            async with asyncio.timeout(2):
+                if not await source.safe_window(window):
+                    raise SessionDenied("frame_capture_blocked")
+                self._check()
+                frame = await source.capture(window)
+            async with asyncio.timeout(1):
+                if not await source.safe_window(window):
+                    raise SessionDenied("frame_capture_blocked")
+            return frame
+
+        # Cancel an in-flight operation as soon as transport or approval expires,
+        # rather than waiting for the capture timeout before discarding its frame.
+        task = asyncio.create_task(read())
+        try:
+            while not task.done():
+                self._check()
+                await asyncio.wait((task,), timeout=0.05)
+            self._check()
+            return task.result()
+        finally:
+            if not task.done():
+                task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
     async def _produce(self) -> None:
         source = self._source
         assert source is not None
@@ -121,26 +165,19 @@ class CapturePump:
         try:
             while not self._stopped:
                 self._check()
-                async with asyncio.timeout(2):
-                    if not await source.safe_window(window):
-                        raise SessionDenied("frame_capture_blocked")
-                    frame = await source.capture(window)
-                self._check()
+                frame = await self._capture_checked(source)
                 raw = frame.jpeg
                 if (frame.window != window or not 0 < frame.width <= 1280 or not 0 < frame.height <= 720
                         or not 4 <= len(raw) <= JPEG_LIMIT or not raw.startswith(b"\xff\xd8")
                         or not raw.endswith(b"\xff\xd9")):
                     raise SessionDenied("frame_capture_blocked")
-                async with asyncio.timeout(1):
-                    if not await source.safe_window(window):
-                        raise SessionDenied("frame_capture_blocked")
-                self._check()
                 now = self._clock()
                 key = hashlib.sha256(raw).digest()
                 changed = key != digest
                 if changed:
                     digest = key
                     if self._first_frame_ms is None:
+                        self._first_frame_at = now
                         self._first_frame_ms = round((now - self._started) * 1000)
                     if self._action_started is not None:
                         self._action_to_next_ms = round((now - self._action_started) * 1000)
