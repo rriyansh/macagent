@@ -8,6 +8,8 @@ Mac Agent is an independent, local-first macOS assistant. It gives you a desktop
 
 [Quick start](#quick-start) · [Desktop control desk](#desktop-control-desk) · [Safety](#safety) · [Environment](#environment) · [MCP](#mcp-integration)
 
+**Development:** The separate [BYOK live session prototype](docs/BYOK_LIVE_SESSION.md) is Ollama-free. Its offline fixture, macOS smoke entry point and menu-bar shell are not yet the default workflow.
+
 ## What you can do
 
 - Chat with a local Ollama model, ask it to work in a scoped workspace, and review supported state-changing actions before they run.
