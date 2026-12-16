@@ -18,7 +18,7 @@ Mac Agent is an independent, local-first macOS assistant. It gives you a desktop
 
 ## Quick start
 
-Install Git, Python 3.12, and [Ollama](https://ollama.com/). Start Ollama locally, then run:
+Install Git, Python 3.12, and [Ollama](https://ollama.com/). Start Ollama locally. Before running the launcher, prepare your own private, untracked `.env` in the checkout with `APP_TOKEN` and a dedicated `WORKSPACE`; see [Environment](#environment). Then run:
 
 ```sh
 git clone https://github.com/rriyansh/skydive-macagent.git
@@ -29,7 +29,7 @@ ollama pull qwen3:4b
 ./run.sh
 ```
 
-Set a private `APP_TOKEN` and a dedicated `WORKSPACE` before running the launcher. Open [the local desk](http://127.0.0.1:8765/) or go straight to the [practice desk](http://127.0.0.1:8765/practice/). For phone pairing, model selection, and troubleshooting, see the [operational guide](docs/OPERATIONS.md).
+Open [the local desk](http://127.0.0.1:8765/) or go straight to the [practice desk](http://127.0.0.1:8765/practice/). For phone pairing, model selection, and troubleshooting, see the [operational guide](docs/OPERATIONS.md).
 
 ## Architecture
 
