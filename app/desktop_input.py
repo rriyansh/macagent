@@ -197,12 +197,18 @@ def interactive(command: str, *, backend=None, wait=time.sleep) -> str:
     if backend is None and (sys.platform != "darwin" or not sys.stdin.isatty()):
         raise InputError("Run this interactively from Terminal on your Mac.")
     action = parse(command)
+    return review_action(action, backend=backend, wait=wait)
+
+
+def review_action(action: Action, *, backend=None, wait=time.sleep) -> str:
+    if backend is None and (sys.platform != "darwin" or not sys.stdin.isatty()):
+        raise InputError("Run this interactively from Terminal on your Mac.")
     backend = backend if backend is not None else MacInput()
     backend.check_permission()
     print("Review:", action.describe(), flush=True)
     if input("Type GO to approve this one action: ").strip() != "GO":
         return "Cancelled. Nothing sent."
-    print(f"Switch to the requested {action.app} window now. Dispatch or fail in four seconds.", flush=True)
+    print(f"Switch to {action.app} now. Dispatch in 4 seconds. Ctrl+C in Terminal cancels.", flush=True)
     try:
         wait(4)
         return backend.execute(action)

@@ -71,6 +71,7 @@ rate-limited request stops there. It doesn't retry, redirect, or switch routes.
   microphone capture. Audio is transcribed locally, and only an explicitly
   approved transcript goes to the selected model. `VOICE_LANGUAGE=en` or
   `VOICE_LANGUAGE=hi` can help if automatic language detection is unreliable.
+- Enter `/guide` with a typed instruction, or `/guide-voice` to record one, for a [reviewed local action](MOUSE_AND_KEYBOARD.md#guide-a-single-action-with-voice-or-text). A proposal does not execute until you confirm.
 - Enter `/screen`, type a question, and drag around a non-sensitive area.
   Esc cancels. To a hosted route, the selected JPEG and question are sent
   only after you type `SEND`. This is one snapshot, not a live video feed.
