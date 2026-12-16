@@ -98,3 +98,60 @@ class TerminalVoiceTests(unittest.TestCase):
 
     def test_cancel(self):
         check_cancel(Path(self.directory), self)
+
+    def test_local_answer_only_with_explicit_flag_and_speech_opt_in(self):
+        with (
+            patch.object(voice.sys, "platform", "darwin"),
+            patch.object(voice.sys, "stdin", SimpleNamespace(isatty=lambda: True)),
+            patch.object(voice, "transcribe", return_value="What's next?"),
+            patch.object(voice, "ask_local", return_value="Run your tests.") as ask,
+            patch.object(voice, "speak_local") as speak,
+        ):
+            args = ["--listen", "--model", "fixture.bin"]
+            self.assertEqual(voice.main(args), 0)
+            ask.assert_not_called()
+            speak.assert_not_called()
+            self.assertEqual(voice.main(args + ["--ask-local", "--speak"]), 0)
+            ask.assert_called_once_with("What's next?")
+            speak.assert_called_once_with("Run your tests.")
+            self.assertIn("Run your tests.\n", self.readouterr().out)
+
+    def test_local_answer_uses_loopback_without_auth_and_sanitizes(self):
+        with patch.object(voice.http.client, "HTTPConnection") as connect:
+            conn = connect.return_value
+            response = conn.getresponse.return_value
+            response.status = 200
+            response.read.return_value = voice.json.dumps({
+                "message": {"content": "First line\nSecond\u001b line"}
+            }).encode()
+            self.assertEqual(voice.ask_local("test"), "First line Second line")
+            connect.assert_called_once_with("127.0.0.1", 11434, timeout=45)
+            method, path, payload, headers = conn.request.call_args.args
+            self.assertEqual((method, path), ("POST", "/api/chat"))
+            self.assertEqual(headers, {"Content-Type": "application/json"})
+            self.assertFalse(voice.json.loads(payload)["stream"])
+            conn.close.assert_called_once()
+
+    def test_local_answer_rejects_redirect_missing_model_and_oversized_response(self):
+        for status, response_body, message in [
+            (302, b"", "HTTP 302"),
+            (404, b"", "ollama pull"),
+            (200, b"x" * 65537, "oversized"),
+            (200, b"{bad", "invalid response"),
+        ]:
+            with self.subTest(status=status, message=message):
+                with patch.object(voice.http.client, "HTTPConnection") as connect:
+                    conn = connect.return_value
+                    conn.getresponse.return_value.status = status
+                    conn.getresponse.return_value.read.return_value = response_body
+                    with self.assertRaisesRegex(voice.VoiceError, message):
+                        voice.ask_local("test")
+                    self.assertEqual(conn.request.call_count, 1)
+                    conn.close.assert_called_once()
+
+    def test_say_reads_untrusted_answer_as_data_not_arguments(self):
+        with patch.object(voice.subprocess, "run") as run:
+            voice.speak_local("--unknown-option; echo not-a-command")
+        self.assertEqual(run.call_args.args[0], ["/usr/bin/say", "-f", "-"])
+        self.assertEqual(run.call_args.kwargs["input"], "--unknown-option; echo not-a-command")
+        self.assertEqual(run.call_args.kwargs["timeout"], 45)
