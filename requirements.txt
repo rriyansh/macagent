@@ -7,3 +7,8 @@ pypdf>=7.3.1
 playwright>=1.65.3
 pytest>=9.2.0
 
+
+# Optional Open Skydive Phase 1 is installed in its own venv, not here.
+# Anil-matcha/open-skydive (MIT), e6b7af6dabd70ba81b14d096725f147a3d99dc8f
+# Copyright (c) 2026 Freefall contributors; Copyright (c) 2026 Open Skydive contributors.
+# See README and the upstream LICENSE for full terms.

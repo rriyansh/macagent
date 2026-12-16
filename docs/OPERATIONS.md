@@ -1,0 +1,157 @@
+# Mac Agent operations
+
+The repository is now [Skydive Agent](https://github.com/rriyansh/skydive-macagent).
+The legacy desktop service and iPhone companion still run under their existing
+commands. For the mock-only Open Skydive preview, see the [README](../README.md).
+
+## Start the existing desktop service
+
+Use macOS, Python 3.12, and Ollama. Install the normal Python requirements in
+a dedicated virtual environment before starting the service. Configure your
+own credentials and workspace using the [Environment reference](../README.md#environment).
+Keep app control and MCP off until you explicitly need them.
+
+```sh
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+ollama pull qwen3:4b
+./run.sh
+```
+
+Start Ollama on loopback if it is not already running. Open the desktop at
+`http://127.0.0.1:8765` and use your private `APP_TOKEN`.
+
+## Readiness and model selection
+
+```sh
+curl -fsS http://127.0.0.1:8765/api/health
+curl -fsS http://127.0.0.1:8765/api/health/ready
+.venv/bin/python scripts/ollama_model.py
+.venv/bin/python scripts/ollama_model.py --check --model qwen3:4b
+```
+
+The basic endpoint checks that FastAPI is alive. Readiness checks loopback
+Ollama, installed local tags, disk space, audit storage, and startup
+warm-up. A successful startup probe stays ready only while the fast model is still loaded. `checks.fast_model_loaded` is false when it was unloaded and null when unverified or the warm-up check was skipped. Readiness never reloads a model. `checks.model_warm_ms` is the historical warm-model probe, not a guarantee
+about response speed. If you switch tags, keep `OLLAMA_MODEL`,
+`OLLAMA_FAST_MODEL`, and `OLLAMA_REASONING_MODEL` aligned unless you
+intentionally install and route to different models. Turn off automatic
+warm-up with `OLLAMA_WARMUP=false`; loading a second model requires a
+separate opt-in and enough RAM.
+
+## Connect your iPhone privately
+
+1. Keep **both devices** on your private Tailscale network. Choose the apps
+   the phone is allowed to launch and grant only the macOS permissions
+   those actions need. For file routes, create a separate phone workspace.
+2. In the Mac's gitignored `.env`, set the options you need:
+
+   ```dotenv
+   PHONE_APPS=com.apple.Notes,com.apple.Safari
+   # Opt in to launch apps discovered in the standard macOS Applications folders.
+   PHONE_LAUNCH_DISCOVERED=true
+   PHONE_PROVIDER=ollama
+   PHONE_CLIPBOARD_ENABLED=false
+   SHORTCUTS_ALLOW=
+   NOTIFY_APPS=
+   # Optional, with a matching existing folder:
+   PHONE_WORKSPACE=~/MacAgentPhone
+   ```
+
+3. Start the phone companion in a separate terminal with `./run.sh phone`.
+   Share **only the phone port** through an existing private Tailscale
+   Serve setup, or run:
+
+   ```sh
+   tailscale serve http://127.0.0.1:8766
+   ```
+
+4. Open the HTTPS URL printed by Serve in iPhone Safari. Pair with the
+   **`PHONE_TOKEN`**, not the desktop token. Keep the launchers running on
+   the Mac. Do not enable Funnel or forward the desktop port.
+
+The Health tab pauses live updates when Safari goes into the background. Returning to the same paired Health tab resumes updates; stopping the stream or leaving the tab clears that behavior.
+
+The app catalog lists names and bundle IDs from bounded Mac application
+roots; seeing an app does not authorize opening it. Optional phone
+Shortcuts and app-event notifications use exact allowlists. The phone
+UI has no Files tab; its authenticated file routes remain available to
+existing clients within the configured workspace. Updates require an
+explicit review and an unchanged file revision.
+
+The Apps tab shows compact tiles with native full-color icons and refreshes while
+visible. With `PHONE_LAUNCH_DISCOVERED=true`, the paired phone can launch discovered apps
+under `/Applications`, `~/Applications` and `/System/Applications` (including system utilities)
+without updating bundle IDs when apps are installed. Use **Refresh apps** after installing a new app;
+the existing short refresh cooldown still applies. Search matches each word across the app name
+and bundle ID (for example, `code microsoft`), ignoring case and accents. Launch-only access does not add menu actions,
+native preview, or app data access. To use a narrower list, leave discovery launch off and apply the optional launcher
+preset to matching installed apps, run this from the repo and restart the phone
+companion:
+
+```sh
+.venv/bin/python -m app.phone_launcher_setup
+```
+
+The preset replaces only the local `PHONE_LAUNCH_APPS` setting. Existing
+`PHONE_APPS` entries still work. Apps added by the preset can open and show their running status; they do not
+gain menu actions, native window preview, or data access. Missing and
+ambiguous matches are reported without guessing bundle IDs.
+
+### Optional integrations
+
+- **Hosted phone chat:** `PHONE_PROVIDER=nvidia` uses the configured
+  `NVIDIA_MODEL` and local `NVIDIA_API_KEY`. It sends chat messages and
+  recent chat turns to NVIDIA, not the paired token, audit rows, or file
+  routes. Ollama mode does not fall back to the cloud automatically.
+- **MCP:** Keep servers off until you need them. Use `mcpServers` in
+  [mcp-config.json](../mcp-config.json) and explicit per-server tool names.
+  Read the [transport and native provider notes](ARCHITECTURE.md#optional-mcp)
+  before giving a connector access to private app data.
+- **Native capture:** Leave `NATIVE_ENABLED=false` until you can run the
+  [real-Mac verification checklist](native-mac-verification.md).
+  The phone preview requires the exact Tailscale origin and owner identity,
+  the existing paired token, and an expiring approval created on the Mac.
+  It cannot send clicks, keys, or credentials back to the Mac.
+
+## Security and privacy
+
+| Boundary | How it works |
+| --- | --- |
+| **Network and pairing** | Both services bind to loopback. Use private Tailscale Serve for the phone service only. The phone bearer token stays in the page session, not in a URL or browser storage. |
+| **Tool approvals** | The desktop agent checks tool arguments and gates state changes behind single-use approvals. A cancelled queued command does not start; a failed or pending command does not report success. |
+| **Filesystem** | Desktop writes use the resolved workspace boundary. Deletion requires a successful backup and rechecks the reviewed target. Use a dedicated workspace and keep its contents backed up independently. |
+| **Native window preview** | Default-off. Shares only a single, locally approved window. An expired, renewed, or changed approval ends the stream. No whole-screen fallback, phone input, or sign-in relay. |
+| **Audit** | The current JSONL log records tool metadata, salted argument hashes and, for native actions, a ref hash when available. Clipboard transfers record their action name, not contents or a content hash. Native mutations fail closed if the audit log isn’t writable. |
+| **Untrusted content** | Tool results are sent to the model as untrusted data. This does not make arbitrary files, web pages, MCP servers, or tool outputs safe. Use tools and data you trust. |
+
+See the [security policy](../SECURITY.md) for private reporting instructions,
+operational limits, and verified vs. unverified behavior.
+
+## Verification and troubleshooting
+
+```sh
+bash -n setup.sh run.sh
+.venv/bin/python -m compileall -q app tests scripts
+.venv/bin/python -m pytest -q
+NATIVE_BACKEND=mock .venv/bin/python -m pytest tests/native -v
+```
+
+[GitHub Actions](https://github.com/rriyansh/macagent/actions) runs source checks,
+pytest and CodeQL. Fixtures test policy and streaming, not Apple framework
+permissions, real hardware, or your tailnet.
+
+- **Desktop won’t start:** confirm Ollama is reachable and the configured
+  tag is installed. Create `APP_TOKEN` in `.env` before first launch.
+- **Launch interrupted:** A cancelled server request cleans up the launcher and records it as cancelled. It cannot undo an app already opened by macOS.
+- **Phone won’t pair:** use the Serve HTTPS URL, the phone token, and a
+  device signed into the intended tailnet. Don’t change either bind host
+  to a LAN or public address to work around pairing.
+- **App shown but blocked:** the Apps tab shows which launch mode is active. To open more apps, enable `PHONE_LAUNCH_DISCOVERED` locally and restart the phone service, or add the exact bundle ID to `PHONE_LAUNCH_APPS`. An app outside the trusted roots is never auto-allowed.
+- **Preview ends or won’t start:** check the local window approval,
+  Mac permissions, and Tailscale identity. Close other windows for the
+  selected app. Never enable broader capture as a workaround.
+
+The architecture loop is a diagram, not a recording of a user's Mac.
+To regenerate it, install Pillow in a separate authoring environment and
+run `python scripts/render_architecture.py`.
