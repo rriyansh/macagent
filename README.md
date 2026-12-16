@@ -18,6 +18,16 @@ Mac Agent is an independent, local-first macOS assistant. It gives you a desktop
 - Preview a screen source locally in the browser. This does not send frames to the model or give it control of your Mac.
 - Use a separately paired iPhone companion over your private tailnet. Its app actions are allowlisted independently of the desktop.
 
+## Technology stack
+
+| Layer | Default-branch implementation |
+| --- | --- |
+| Local services | Python 3.12, FastAPI, Uvicorn, Pydantic, and HTTPX |
+| Desktop and phone UI | Browser interfaces with server-sent events; the separately paired iPhone companion can use private Tailscale Serve |
+| Model | Local Ollama in the default workflow; bring-your-own-key live-session work is a separate branch prototype, not a supported default-branch setup |
+| Optional integrations | Pinned Open Skydive in its own environment, off by default; FFmpeg and whisper.cpp for optional local terminal dictation |
+| Verification | pytest and Playwright; Linux checks do not verify native macOS permissions or live input control |
+
 ## Quick start
 
 Install Git, Python 3.12, and [Ollama](https://ollama.com/). Start Ollama locally. Before running the launcher, prepare your own private, untracked `.env` in the checkout with `APP_TOKEN` and a dedicated `WORKSPACE`; see [Environment](#environment). Then run:
