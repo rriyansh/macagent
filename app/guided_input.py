@@ -20,6 +20,19 @@ PLAN_INSTRUCTION = (
 )
 
 
+def quick_action(request: str) -> Action | None:
+    """Handle strict, explicitly named commands locally before asking a model."""
+    if len(request) > 600:
+        return None
+    # Canonical control syntax uses the same app scope and checks as live.
+    try:
+        action = parse(request)
+    except InputError:
+        return None
+    # Pointer reading and other non-planner actions stay in /control.
+    return action if action.kind in {"move", "click", "key", "type"} else None
+
+
 def _unique(pairs):
     value = {}
     for key, item in pairs:

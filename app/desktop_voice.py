@@ -18,7 +18,7 @@ from dotenv import load_dotenv
 import httpx
 
 from .desktop_input import InputError, interactive as control_input, review_action
-from .guided_input import PLAN_INSTRUCTION, parse_proposal
+from .guided_input import PLAN_INSTRUCTION, parse_proposal, quick_action
 
 
 class VoiceError(Exception):
@@ -185,6 +185,11 @@ def guided_turn(client: httpx.Client, route: Route, request: str) -> None:
         print("Give one instruction naming Finder, Notes, or TextEdit.")
         return
     print("Action request:", request)
+    local = quick_action(request)
+    if local is not None:
+        print("Recognized local command. No model or network call.", flush=True)
+        print(review_action(local))
+        return
     if route.hosted:
         print(f"This sends the text request, not audio or a screenshot, to {route.name}.")
         if input("Type PLAN to send this non-sensitive request for a proposal: ").strip() != "PLAN":

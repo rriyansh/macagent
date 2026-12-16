@@ -73,3 +73,41 @@ include both exact coordinates in your request, for example
 a selected image, but screenshots are not converted into global click
 coordinates. No unrestricted app switching, persistent listening, native
 overlay, or full-desktop video stream is included.
+
+## Dry-run, readiness and reviewed walkthroughs
+
+Inspired by [Anil-matcha/Open Skydive](https://github.com/Anil-matcha/open-skydive#how-it-works),
+a separate open-source project from OpenAI Skydive. Its README documents an
+Apple Silicon desktop app, change-gated frames, local shortcuts, several
+control modes, and replay. This implementation is independent. Mac Agent
+keeps a terminal path for Intel users, but real Intel permissions and native
+input must still be verified on hardware.
+
+```sh
+./run.sh doctor
+./run.sh rehearse
+./run.sh rehearse --json --step 'type textedit "Hello"' --step 'key textedit left'
+```
+
+These run before normal setup. No microphone, screenshot, input event, or
+provider call occurs in rehearsal. The sample uses fictional text. The JSON
+receipt lists action types, app names and timing only, without typed text
+or screen coordinates. Nothing is written to a replay log.
+
+On a Mac with native input configured, use an explicit reviewed walkthrough
+only after checking the preview:
+
+```sh
+./run.sh rehearse --live --step 'type textedit "Hello"' --step 'key textedit left'
+```
+
+The sequence is restricted to one app and five explicit steps. Return to
+Terminal for each review, then confirm and switch to the target again. A
+decline, cancellation, or failed focus check stops the sequence; later
+steps do not run. A dispatched action is not rolled back and the app may
+ignore it. This is not an unattended screen-driven loop.
+
+In the voice session, `/guide key textedit left` and other explicit supported
+control commands skip the model entirely. They still require `GO` and the
+same target checks. Natural language that doesn't match the local command
+grammar uses the existing proposal flow.
