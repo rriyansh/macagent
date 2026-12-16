@@ -61,16 +61,20 @@ are all **unverified** on a real Mac.
 
 ## Phase 3 preview checklist
 
-**Native preview: UNVERIFIED on real Mac.** This branch does not register a
-desktop preview endpoint. The pinned client captures an app/process, not
-one exact window. Do not try to substitute raw app or full-screen capture.
+**Native preview: UNVERIFIED on real Mac.** The flag-enabled desktop endpoint refuses
+capture with `frame_capture_blocked` because the pinned client captures
+an app/process, not one exact window. Do not try to substitute raw app or full-screen capture.
 
 Before any future native test, run the signed pinned Swift client's
 `doctor` locally. Check Screen Recording, Accessibility, Post events, and
 Listen to input (Input Monitoring). Never grant microphone for this test.
 The preview itself needs only Screen Recording and Accessibility; the
 other two checks are for live action modes. Verify that leaving the flag off
-makes no Phase 3 request.
+makes no Phase 3 request. For a no-capture desk smoke test, start the
+desktop locally with `SKYDIVE_PREVIEW=on ./run.sh`, sign in, choose FixtureApp
+under **Skydive preview (local only)**, then select **Start scoped preview**.
+At this pin it must say **No verified exact-window source is available**.
+No frames are emitted, and no camera, microphone, or capture prompt appears.
 
 When an exact-window source is available and reviewed:
 
