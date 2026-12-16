@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from .agent import Agent, SessionStore
 from .config import ROOT, settings
 from .llm import ollama, classify_intent
+from .native import desktop_preview, preview as native_preview
 from .mcp_bridge import mcp_bridge
 from .ollama_readiness import WARM_LIMIT_MS, WarmResult, fast_model_loaded, local_model_status, warm_fast_model, warm_model
 from .run_control import CURRENT_DESKTOP_RUN, DesktopRun, task_permit
@@ -274,7 +275,15 @@ async def health_ready() -> dict[str, object]:
 
 @app.get("/api/ping", dependencies=[Depends(require_auth)])
 async def ping() -> dict[str, object]:
-    return {"ok": True, "model": settings.model, "model_ready": await ollama.model_ready()}
+    return {"ok": True, "model": settings.model, "model_ready": await ollama.model_ready(),
+            "skydive_preview": native_preview.enabled()}
+
+
+@app.get("/api/desktop/preview", dependencies=[Depends(require_auth)])
+async def desktop_preview_stream(request: Request, app_id: str) -> StreamingResponse:
+    if not settings.token:
+        raise HTTPException(401, "Unauthorized")
+    return await desktop_preview.stream(request, app_id)
 
 
 def _prune_desktop_runs() -> None:

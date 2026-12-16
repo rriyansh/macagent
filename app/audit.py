@@ -88,6 +88,31 @@ def record_action(tool: str, ok: bool, duration_ms: float) -> None:
     })
 
 
+def record_preview(verb: str, stats: dict) -> None:
+    """Append an exact-window preview's fixed, non-content metadata only."""
+    # Keep other audit writers and record keys unchanged.
+    from .native.preview import TARGETS
+
+    bundle = stats.get("target_bundle")
+    if verb not in {"start", "stop"} or not isinstance(bundle, str) or bundle not in TARGETS:
+        raise ValueError("Invalid preview metadata")
+    fields = {key: stats.get(key) for key in ("fps", "frames", "bytes", "duration_ms")}
+    if any(type(value) is not int or value < 0 for value in fields.values()):
+        raise ValueError("Invalid preview counters")
+    _append({
+        "ts": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
+        "tool": "desktop_preview_" + verb,
+        "args_hash": hashlib.sha256(secrets.token_bytes(32)).hexdigest(),
+        "risk_level": "low",
+        "result_ok": True,
+        "duration_ms": fields.pop("duration_ms"),
+        "source": "desktop",
+        "layer": "screenshot",
+        "app": bundle,
+        "preview": fields,
+    })
+
+
 def _append(row: dict) -> None:
     fd = _open(os.O_WRONLY | os.O_APPEND | os.O_CREAT)
     try:
