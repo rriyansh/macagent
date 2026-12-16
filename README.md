@@ -144,6 +144,12 @@ Set your own environment values outside Git; no config template is needed for th
 | `WORKSPACE`, `READ_ROOTS` | Set a dedicated workspace and narrow readable roots for existing desktop tools. |
 | `ENABLE_MCP`, `NATIVE_ENABLED` | Default `false`. Separate from the Open Skydive flag. |
 
+### Verify desktop and phone separately
+
+1. Launch the desktop and send a short message to confirm its local Ollama connection.
+2. Pair the phone using the [operational guide](docs/OPERATIONS.md), then test phone chat and an explicitly allowed app. Appearing in the catalog does not grant launch permission.
+3. Try optional window preview after those checks. Before sharing logs, redact pairing tokens and private tailnet addresses.
+
 ## Permissions (macOS)
 
 Phase 1 dry-run requests none. For any future native integration, check **Screen Recording** for capture, **Accessibility** for app inspection/control, and **Input Monitoring** for key and pointer interruption using upstream doctor. [Upstream lists macOS 14+ and Apple Silicon](https://github.com/Anil-matcha/open-skydive#install). Do not infer Intel support from a passing Linux test. See the [real Mac verification checklist](docs/verify-on-mac.md).
