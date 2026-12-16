@@ -327,11 +327,7 @@ async def chat(body: ChatIn, request: Request) -> StreamingResponse:
                         async for event in gen:
                             if control is not None and control.stop.is_set():
                                 break
-                            try:
-                                disconnected = await request.is_disconnected()
-                            except Exception:
-                                disconnected = False
-                            if disconnected:
+                            if await request.is_disconnected():
                                 break
                             if control is not None and control.stop.is_set():
                                 break
@@ -414,8 +410,8 @@ class VoiceIn(BaseModel):
     is_final: bool = True
 
 
-@app.post("/api/voice", dependencies=[Depends(require_auth)])
-async def voice_input(body: VoiceIn) -> StreamingResponse:
+@app.post("/api/voice", dependencies=[Depends(require_auth)], response_model=None)
+async def voice_input(body: VoiceIn, request: Request) -> StreamingResponse | JSONResponse:
     """Unified endpoint for voice input (partial or final). Switches to text mode on final."""
     if not settings.skydive_voice:
         return JSONResponse({"ok": False, "error": "skydive_voice_disabled"}, status_code=403)
@@ -451,11 +447,7 @@ async def voice_input(body: VoiceIn) -> StreamingResponse:
                         async for event in gen:
                             if control is not None and control.stop.is_set():
                                 break
-                            try:
-                                disconnected = await request.is_disconnected()
-                            except Exception:
-                                disconnected = False
-                            if disconnected:
+                            if await request.is_disconnected():
                                 break
                             if control is not None and control.stop.is_set():
                                 break
