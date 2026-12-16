@@ -24,6 +24,37 @@ different permissions and separate pairing tokens.
 
 Maintained by [Reyansh Dixit](https://github.com/rriyansh), with related projects in the [portfolio](https://iamreyansh.online/).
 
+## Open Skydive integration: Phase 1 preview only
+
+**Independent project. Not affiliated with OpenAI or Anil-matcha/open-skydive.**
+Mac Agent can import the pinned Open Skydive parser, planner, safety gate, and
+executor in a separate local worker. Phase 1 uses a scripted fake provider,
+one synthetic 1×1 white frame, and a mock input sink. It never reads a screen,
+posts input, or calls a cloud provider. Existing features remain on their
+normal paths when the flag is unset.
+
+```sh
+git clone https://github.com/Anil-matcha/open-skydive.git .skydive-upstream
+git -C .skydive-upstream switch --detach e6b7af6dabd70ba81b14d096725f147a3d99dc8f
+python3.12 -m venv .venv-skydive
+.venv-skydive/bin/python -m pip install -e ./.skydive-upstream
+SKYDIVE_ENGINE=dry_run OPENSKYDIVE_PROVIDER=fake: ./run.sh
+```
+
+| Flag | Behavior |
+| --- | --- |
+| `off` (default) | Existing desktop launcher unchanged; adapter disabled. |
+| `dry_run` | Only the synthetic “open Safari” fixture. The output includes every canned line, its upstream safety verdict, elapsed time, and zero input events sent. Safari is not opened. |
+| `live` | Rejects execution. Linux returns `skydive_requires_macos_with_permissions`; macOS still rejects live in Phase 1. |
+
+Native macOS permission checks are **unverified**. The optional upstream doctor
+is informational on Linux. Phase 1 does not expose a new MCP server, change
+the phone/Tailscale routes, or replace the existing executor on `main`.
+
+Open Skydive remains under its [MIT license](https://github.com/Anil-matcha/open-skydive/blob/e6b7af6dabd70ba81b14d096725f147a3d99dc8f/LICENSE).
+Copyright (c) 2026 Freefall contributors (original work) and Copyright (c) 2026
+Open Skydive contributors. No upstream source was copied into this repository.
+
 ## Quickstart & run commands
 
 Requires macOS, Git, Python 3.12, and Ollama. Use a fresh clone, and keep
