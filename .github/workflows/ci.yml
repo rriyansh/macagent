@@ -74,3 +74,33 @@ jobs:
             .venv-skydive/bin/openskydive doctor --stt fake:
       - name: Verify the actual upstream brain and gate with mock I/O
         run: python -m pytest -q tests/engine
+
+  skydive-live-mock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SKYDIVE_ENGINE: live
+      OPENSKYDIVE_PROVIDER: 'fake:'
+      SKYDIVE_REQUIRE_UPSTREAM_TEST: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: Anil-matcha/open-skydive
+          ref: e6b7af6dabd70ba81b14d096725f147a3d99dc8f
+          path: .skydive-upstream
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Install pinned fixture dependencies
+        run: |
+          python -m venv .venv-skydive
+          .venv-skydive/bin/python -m pip install -e ./.skydive-upstream
+          python -m pip install pytest
+      - name: Verify Drive without any native input
+        run: |
+          echo 'Native live checks: unverified on Linux runner — see docs/verify-on-mac.md'
+          python -m pytest tests/engine/test_skydive_live.py -q
