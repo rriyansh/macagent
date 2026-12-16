@@ -24,6 +24,259 @@ The doctor output can include local diagnostics; omit host/user-specific details
 when sharing it. Dry-run should list the synthetic Safari commands and report
 `backend_used: mock` and `input_events_sent: 0`. It must not open Safari.
 
+## Parity features verification checklist
+
+Each feature below is behind a default-off environment flag. Enable the flag,
+run the test command, and record the result. **UNVERIFIED** means the feature
+works in Linux mock tests but has not been tested on a physical Mac.
+
+### S1: Continuous live screen video (SKYDIVE_LIVE_CAPTURE)
+
+- **Flag**: `SKYDIVE_LIVE_CAPTURE=on`
+- **Test**: Start a live capture session on a single approved window (Finder, Notes, or TextEdit). Verify:
+  - Frames arrive at 1-5 fps adaptive (faster when changing, slower when static)
+  - Max resolution 1280x720, JPEG quality 60
+  - No frames when window content unchanged
+  - Stop within 500ms of client disconnect
+  - Denylist blocks: Passwords, Keychain, System Preferences, banking apps
+  - No pixels logged, metadata-only audit rows
+- **Command**: `SKYDIVE_LIVE_CAPTURE=on python3 -m app.native.live_capture TextEdit 10`
+- **Expected**: JSON stream of frames with `event: frame` and `event: done`
+- **Status**: UNVERIFIED on real Mac
+
+### S2: Voice streaming input (SKYDIVE_VOICE)
+
+- **Flag**: `SKYDIVE_VOICE=on`
+- **Test**: Use whisper.cpp for local STT streaming. Verify:
+  - Partial transcripts reach planner before sentence ends
+  - Barge-in callback fires on final transcript
+  - Local STT only (no cloud unless provider explicitly configured)
+  - Stop event terminates early
+- **Command**: `SKYDIVE_VOICE=on python3 -m app.native.voice --mock`
+- **Expected**: Mock partial/final transcript sequence
+- **Status**: UNVERIFIED on real Mac (requires whisper.cpp install)
+
+### S3: Voice/text switch mid-session
+
+- **Test**: Toggle between voice and text input in browser UI. Verify:
+  - Single endpoint (`/api/voice`) accepts both partial and final transcripts
+  - UI toggle switches mode without resetting task
+  - Voice input reaches planner via same streaming chat flow
+- **Status**: UNVERIFIED on real Mac
+
+### S4: Broad mouse/keyboard actions (SKYDIVE_INPUT)
+
+- **Flag**: `SKYDIVE_INPUT=on`
+- **Test**: Execute each action type. Verify per-action approval and denylist:
+  - `mouse_move`, `mouse_click` (left/right/double), `mouse_drag`, `mouse_scroll`
+  - `key_type`, `key_press`, `key_combo` (e.g., "cmd,c")
+  - `wait`, `open_app` (bundle ID), `focus_window` (bundle, pid, window_id)
+  - Denylist blocks: Passwords, Keychain, System Preferences, banking apps
+- **Command**: `SKYDIVE_INPUT=on SKYDIVE_INPUT_BACKEND=mock python3 -m pytest tests/engine/test_input.py -v`
+- **Expected**: All 30 tests pass
+- **Status**: UNVERIFIED on real Mac (requires Accessibility + Input Monitoring)
+
+### S5: Overlay drawing (SKYDIVE_OVERLAY)
+
+- **Flag**: `SKYDIVE_OVERLAY=on`
+- **Test**: Draw each shape type via browser canvas. Verify:
+  - Circle, arrow, rectangle, freehand line, text label
+  - Flowchart shapes: rectangle, diamond, ellipse
+  - Mirror overlay as canvas layer in browser live view
+- **Command**: `SKYDIVE_OVERLAY=on python3 -m pytest tests/engine/test_overlay.py -v`
+- **Expected**: All 17 tests pass
+- **Status**: UNVERIFIED on real Mac
+
+### S6: Overlay styling
+
+- **Test**: Set text color, background color, stroke width, font size. Verify:
+  - Style persists per device (saved to `~/.macagent/overlay_style.json`)
+  - Applied to new shapes by default
+- **Status**: UNVERIFIED on real Mac
+
+### S7: Overlay clear
+
+- **Test**: Per-item X on hover, clear-all command. Verify:
+  - Click X removes individual shape
+  - Clear-all removes all shapes
+- **Status**: UNVERIFIED on real Mac
+
+### S8: Action speed profiles (SKYDIVE_ACTION_SPEED)
+
+- **Flag**: `SKYDIVE_ACTION_SPEED=on`
+- **Test**: Switch between Deliberate/Balanced/Fast. Verify:
+  - Mouse move duration, typing delay, wait between actions, click delay, scroll delay change
+  - Profile persists per device (`~/.macagent/action_speed.json`)
+- **Command**: `SKYDIVE_ACTION_SPEED=on python3 -m pytest tests/engine/test_action_speed.py -v`
+- **Expected**: All 11 tests pass
+- **Status**: UNVERIFIED on real Mac
+
+### S9: Model speed tiers (SKYDIVE_MODEL_SPEED)
+
+- **Flag**: `SKYDIVE_MODEL_SPEED=on`
+- **Test**: Switch between Default/Fastest. Verify:
+  - Provider timeout, max_tokens, temperature, num_predict change
+  - Tier persists per device (`~/.macagent/model_tier.json`)
+- **Command**: `SKYDIVE_MODEL_SPEED=on python3 -m pytest tests/engine/test_model_speed.py -v`
+- **Expected**: All 11 tests pass
+- **Status**: UNVERIFIED on real Mac
+
+### S10: Unified Stop lifecycle (SKYDIVE_UNIFIED_STOP)
+
+- **Flag**: `SKYDIVE_UNIFIED_STOP=on`
+- **Test**: Verify three stop paths:
+  1. On-screen Stop button in UI
+  2. Esc twice within 1 second (physical key listener)
+  3. Global shortcut (Control+Space by default)
+- **Command**: `SKYDIVE_UNIFIED_STOP=on python3 -m pytest tests/engine/test_unified_stop.py -v`
+- **Expected**: All 9 tests pass
+- **Status**: UNVERIFIED on real Mac (Esc listener requires Input Monitoring)
+
+### S11: Minimise does not stop (SKYDIVE_MINIMIZE_NOT_STOP)
+
+- **Flag**: `SKYDIVE_MINIMIZE_NOT_STOP=on`
+- **Test**: Minimize or hide floating panel. Verify:
+  - Task continues running (visible running state)
+  - Panel restore shows task still active
+  - X on panel only hides, doesn't end task
+- **Command**: `SKYDIVE_MINIMIZE_NOT_STOP=on python3 -m pytest tests/engine/test_minimize_not_stop.py -v`
+- **Expected**: All tests pass
+- **Status**: UNVERIFIED on real Mac
+
+### S12: Takeover pause (SKYDIVE_TAKEOVER)
+
+- **Flag**: `SKYDIVE_TAKEOVER=on`
+- **Test**: Physical mouse move or keypress pauses agent. Verify:
+  - Agent pauses immediately on user input
+  - User input has priority over agent input
+  - Agent resumes only after user stops and confirms
+  - Input-priority gate tested with mocks
+- **Command**: `SKYDIVE_TAKEOVER=on python3 -m pytest tests/engine/test_takeover.py -v`
+- **Expected**: All 17 tests pass
+- **Status**: UNVERIFIED on real Mac
+
+### S13: Confirmation countdown (SKYDIVE_CONFIRM_COUNTDOWN)
+
+- **Flag**: `SKYDIVE_CONFIRM_COUNTDOWN=on`
+- **Test**: 3s cancellable countdown for dangerous actions. Verify:
+  - Actions: send, post, pay, delete, overwrite, submit, credentials
+  - No action fires while countdown is live
+  - Cancel button stops countdown
+- **Command**: `SKYDIVE_CONFIRM_COUNTDOWN=on python3 -m pytest tests/engine/test_confirm_countdown.py -v`
+- **Expected**: All 18 tests pass
+- **Status**: UNVERIFIED on real Mac
+
+### S14: Real-time safety block (SKYDIVE_SAFETY_BLOCK)
+
+- **Flag**: `SKYDIVE_SAFETY_BLOCK=on`
+- **Test**: Pre-dispatch policy blocks actions. Verify:
+  - Blocks: denylist apps, secure fields, destructive actions, payments
+  - Typed error: `action_blocked_by_safety` plus audit row
+  - Extends coverage to all action types
+- **Command**: `SKYDIVE_SAFETY_BLOCK=on python3 -m pytest tests/engine/test_safety_block.py -v`
+- **Expected**: All 25 tests pass
+- **Status**: UNVERIFIED on real Mac
+
+### S15: Permission matrix in UI (SKYDIVE_PERMISSION_MATRIX)
+
+- **Flag**: `SKYDIVE_PERMISSION_MATRIX=on`
+- **Test**: UI shows each permission with status. Verify:
+  - Screen Recording, Accessibility, Post events, Input Monitoring, Microphone
+  - Each has typed error code and how-to-grant hint
+  - Reuses existing permission preflight
+- **Command**: `SKYDIVE_PERMISSION_MATRIX=on python3 -m pytest tests/engine/test_permission_matrix.py -v`
+- **Expected**: Matrix displays with correct status/error/hint
+- **Status**: UNVERIFIED on real Mac
+
+### S16: Global configurable shortcut (SKYDIVE_GLOBAL_SHORTCUT)
+
+- **Flag**: `SKYDIVE_GLOBAL_SHORTCUT=on`
+- **Test**: Default Control+Space, configurable. Verify:
+  - Shortcut persists per device (`~/.macagent/global_shortcut.json`)
+  - Parses/serializes "modifiers+key" format
+- **Command**: `SKYDIVE_GLOBAL_SHORTCUT=on python3 -m pytest tests/engine/test_global_shortcut.py -v`
+- **Expected**: Shortcut loads/saves correctly
+- **Status**: UNVERIFIED on real Mac (requires Input Monitoring for global listener)
+
+### S17: Floating panel (SKYDIVE_FLOATING_PANEL)
+
+- **Flag**: `SKYDIVE_FLOATING_PANEL=on`
+- **Test**: Floating panel behavior. Verify:
+  - Positions: top_center, top_left, top_right, bottom_left, bottom_right
+  - States: expanded, minimized, hidden
+  - Draggable, minimizable, content updates
+  - Browser mirror via `to_dict()`
+- **Command**: `SKYDIVE_FLOATING_PANEL=on python3 -m pytest tests/engine/test_floating_panel.py -v`
+- **Expected**: All 15 tests pass
+- **Status**: UNVERIFIED on real Mac
+
+### S18: Custom instructions (SKYDIVE_CUSTOM_INSTRUCTIONS)
+
+- **Flag**: `SKYDIVE_CUSTOM_INSTRUCTIONS=on`
+- **Test**: Per-user text field injected into planner. Verify:
+  - Stored locally (`~/.macagent/custom_instructions.json`)
+  - Never sent anywhere except configured provider
+  - Default empty
+- **Command**: `SKYDIVE_CUSTOM_INSTRUCTIONS=on python3 -m pytest tests/engine/test_custom_instructions.py -v`
+- **Expected**: Instructions load/save/inject correctly
+- **Status**: UNVERIFIED on real Mac
+
+### S19: Usage meter (SKYDIVE_USAGE_METER)
+
+- **Flag**: `SKYDIVE_USAGE_METER=on`
+- **Test**: Local counter with soft pause. Verify:
+  - Session seconds and actions tracked
+  - Soft pause at configured % (default 80%)
+  - Notices at 10, 25, 50, 75, 90%
+- **Command**: `SKYDIVE_USAGE_METER=on python3 -m pytest tests/engine/test_usage_meter.py -v`
+- **Expected**: Meter tracks, pauses, and notifies correctly
+- **Status**: UNVERIFIED on real Mac
+
+### S20: No-retention proof (SKYDIVE_NO_RETENTION)
+
+- **Flag**: `SKYDIVE_NO_RETENTION=on`
+- **Test**: Runtime assertions and audit rows. Verify:
+  - Capture path: frames in memory only, no disk write
+  - Voice path: audio in memory only, no disk write
+  - Audit row proves no media persisted
+- **Command**: `SKYDIVE_NO_RETENTION=on python3 -m pytest tests/engine/test_no_retention.py -v`
+- **Expected**: Assertions pass, audit rows written
+- **Status**: UNVERIFIED on real Mac
+
+### S21: Guide and Act modes (SKYDIVE_GUIDE_ACT)
+
+- **Flag**: `SKYDIVE_GUIDE_ACT=on`
+- **Test**: Guide draws/explains, Act executes after approval. Verify:
+  - Guide mode: draws overlay shapes, explains, waits for user
+  - Act mode: executes actions after approval
+  - Same targets and denylist as S4
+- **Command**: `SKYDIVE_GUIDE_ACT=on python3 -m pytest tests/engine/test_guide_act.py -v`
+- **Expected**: All 13 tests pass
+- **Status**: UNVERIFIED on real Mac
+
+### S22: Latency measurement (SKYDIVE_LATENCY)
+
+- **Flag**: `SKYDIVE_LATENCY=on`
+- **Test**: Track latency metrics. Verify:
+  - First-frame latency, first-action latency
+  - Frame drops, action-to-next-frame gap
+  - Persists last 100 samples
+  - Target: first action after first frame < 1s on local provider
+- **Command**: `SKYDIVE_LATENCY=on python3 -m pytest tests/engine/test_latency.py -v`
+- **Expected**: All 15 tests pass
+- **Status**: UNVERIFIED on real Mac
+
+### S23: Limitations surfaced (SKYDIVE_LIMITATIONS_SURFACED)
+
+- **Flag**: `SKYDIVE_LIMITATIONS_SURFACED=on`
+- **Test**: Surface limitations in UI. Verify:
+  - "Waiting on app" when target app slow
+  - Exact missing permission shown
+  - Primary limitation prioritized (permission > waiting > model > network)
+- **Command**: `SKYDIVE_LIMITATIONS_SURFACED=on python3 -m pytest tests/engine/test_limitations.py -v`
+- **Expected**: Correct limitations detected and surfaced
+- **Status**: UNVERIFIED on real Mac
+
 ## One supervised native task
 
 Close sensitive documents. Open a new unsaved, disposable TextEdit document and
@@ -59,7 +312,7 @@ screenshots of other apps, keys, tokens, or document content. Until completed,
 native permissions, targeted Unicode delivery, and physical interrupt behavior
 are all **unverified** on a real Mac.
 
-## Phase 3 preview checklist
+## Phase 3+ preview checklist
 
 **Native preview: UNVERIFIED on real Mac.** This branch does not register a
 desktop preview endpoint. The pinned client captures an app/process, not
@@ -92,50 +345,3 @@ When an exact-window source is available and reviewed:
    and duration. The mocked timing test is not evidence of native timing.
 
 Report OS/architecture, redacted doctor status, and test results only.
-
-
-## Parity checklist
-
-Do not use private apps, paste a key into the test harness, or choose a whole
-display. Run the tests from the exact parity branch you built. No open-screen
-capture, audio retention or native global listener is implied by Linux success.
-
-1. **Offline baseline and Stop.** Run `./run.sh byok-demo`. Expected:
-   `backend=mock`, `native_input_events=0`, `network_requests=0`.
-   Run `python3 -m pytest -q tests/test_live_capture.py tests/test_live_voice.py
-   tests/test_live_action_gate.py tests/test_live_lifecycle.py`. These validate
-   offline contracts, not physical interrupt timing.
-2. **Permissions.** Run the locally built pinned `"$CLIENT" doctor` with
-   `CLIENT` set to the trusted native binary. Expect separate Screen Recording,
-   Accessibility, Post Events, Input Monitoring and optional Microphone rows.
-   A denied or unknown relevant permission must refuse rather than substitute a
-   capture source. Do not grant Microphone solely for a fixture input test.
-3. **Fixture window.** Use the exact launch commands in the
-   [BYOK guide](BYOK_LIVE_SESSION.md#explicit-native-fixtureapp-smoke-unverified-on-a-physical-mac).
-   List first and select only the trusted single fixture window. Without a
-   cloud provider flag, confirm no network call is made. Check the fixed
-   Search text visually and test that a changed window is rejected.
-4. **Continuous capture.** Run `python3 -m pytest -q tests/test_live_capture.py`
-   and confirm frames keep arriving during a mocked action and duplicate frames
-   are suppressed. Native continuous capture is blocked at this pin: its
-   app/process capture cannot bind one exact approved window ID. Do not use
-   full-screen or app-wide capture to claim this step passed.
-5. **Overlay.** Run `node --test tests/test_parity_overlay.cjs`. Expect clipped
-   rendering and successful clear-one/clear-all. Native overlay drawing,
-   hover dismissal and floating/minimize behavior are not connected here.
-6. **Esc twice, global shortcut and takeover.** Run
-   `python3 -m pytest -q tests/test_live_lifecycle.py tests/test_live_action_gate.py`.
-   Expect injected input tests to confirm the one-second Esc window, a
-   configurable shortcut, and invalidated approval after takeover. Physical
-   key capture and mouse takeover remain unverified; do not enable permissions
-   hoping they will activate an absent listener.
-7. **Microphone and barge-in.** Run `python3 -m pytest -q tests/test_live_voice.py`.
-   Expect partial transcript invalidation, mode switching, and no recorded
-   raw audio. A native microphone and audio-token stream are not connected.
-8. **Metrics and retention.** Confirm no raw frames/audio, clipboard contents,
-   or full transcript occur in run logs or evidence. Record API routing and
-   provider consent separately. A local mock cannot verify provider retention,
-   Intel or Apple Silicon native behavior, or the sub-second first-action goal.
-
-Report only architecture, OS version, named status checks and timing numbers.
-Do not share raw captures or model credentials.

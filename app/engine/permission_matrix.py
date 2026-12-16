@@ -8,6 +8,9 @@ from typing import Optional
 from ..engine.permission_preflight import permission_preflight, FIELDS, ERROR_CODES, AGGREGATE
 
 
+ALL_FIELDS = FIELDS + ("microphone",)
+
+
 def enabled() -> bool:
     return os.getenv("SKYDIVE_PERMISSION_MATRIX", "off") == "on"
 
@@ -53,7 +56,7 @@ def get_permission_matrix(doctor_output: str, mode: str = "live") -> list[Permis
     states, error = permission_preflight(doctor_output, mode, log=False)
     
     matrix = []
-    for field in FIELDS:
+    for field in ALL_FIELDS:
         info = PERMISSION_INFO.get(field, {})
         status = states.get(field, "not_determined")
         perm_status = PermissionStatus(
@@ -69,7 +72,7 @@ def get_permission_matrix(doctor_output: str, mode: str = "live") -> list[Permis
 
 
 def get_missing_permissions(matrix: list[PermissionStatus]) -> list[str]:
-    return [p.name for p in matrix if p.status != "ok"]
+    return [p.name for p in matrix if p.status == "missing"]
 
 
 def get_aggregate_error(matrix: list[PermissionStatus]) -> Optional[str]:

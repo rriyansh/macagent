@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from enum import Enum
-from typing: Optional
+from typing import Optional
 
 from ..engine.permission_preflight import permission_preflight, FIELDS, ERROR_CODES, AGGREGATE
 
@@ -28,6 +28,7 @@ class Limitation:
     details: Optional[str] = None
     actionable: bool = False
     suggested_action: Optional[str] = None
+    name: Optional[str] = None  # e.g., permission name for missing_permission
 
 
 def detect_limitations(
@@ -54,6 +55,7 @@ def detect_limitations(
                     details=f"Required for {mode} mode",
                     actionable=True,
                     suggested_action=f"Grant {field.replace('_', ' ')} in System Settings > Privacy & Security",
+                    name=field,
                 ))
     
     # Check app responsiveness

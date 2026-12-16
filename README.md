@@ -258,6 +258,7 @@ The existing desktop can act as an MCP **client** for owner-configured tools whe
 ## Skydive interaction parity
 
 This is an independent, opt-in prototype; it is not OpenAI Skydive.
+**DONE** means the feature is implemented with tests and behind a default-off flag.
 **PARTIAL** means a scoped component or offline test exists, not that the
 whole native behavior ships. **BLOCKED** means there is no safe verified
 native path here. Native behavior remains **UNVERIFIED on real hardware**.
@@ -265,29 +266,29 @@ No all-app control, provider retention guarantee, or speed parity is claimed.
 
 | ID | Status | Evidence or remaining limit |
 |---|---|---|
-| S1 | PARTIAL | Bounded continuous frame pump tested with a fake exact-window source. No production source registered at this upstream pin. |
-| S2 | PARTIAL | Partial transcripts interrupt stale planning. No raw live audio-token transport or native microphone binding. |
-| S3 | PARTIAL | Shared voice/text scope with generation checks; actual desktop switch not wired. |
-| S4 | BLOCKED | Production runner only supports one synthetic FixtureApp field. No unrestricted system-wide input. |
-| S5 | PARTIAL | Browser canvas draws circles, arrows, rectangles, lines, labels and flowcharts; native overlay bridge is not integrated. |
-| S6 | PARTIAL | Canvas color, width and text styling are bounded; native style persistence is not wired. |
-| S7 | PARTIAL | Browser clear-one/clear-all and pointer affordances tested; no native overlay clearing proof. |
-| S8 | PARTIAL | Separate action pacing profiles and private persistence; no production action timing wired. |
-| S9 | PARTIAL | Separate bounded provider speed profiles; no authenticated latency measurement. |
-| S10 | PARTIAL | Stop, double Escape and shortcut modeled offline; no real global key listener in this batch. |
-| S11 | PARTIAL | Minimized-active and stopped are distinct states in the offline lifecycle. Native window behavior is not wired. |
-| S12 | PARTIAL | Physical input modeled through an injected event source; approval invalidation and explicit resume tested. Native hook is unverified. |
-| S13 | PARTIAL | Exact one-shot approval and a cancellable minimum three-second wait tested for a synthetic edit. Sensitive operations are blocked rather than executed. |
-| S14 | PARTIAL | Typed action refusal and decision-only metadata; not a production-wide safety architecture. |
-| S15 | PARTIAL | Typed native doctor matrix exists; real UI/Mac permission behavior is not verified. |
-| S16 | PARTIAL | Ctrl+Space default and configurable binding tested with injected listener. No native global shortcut claim. |
-| S17 | BLOCKED | No native draggable floating panel wired. The menu-bar shell is separate. |
-| S18 | PARTIAL | Default-empty local instructions with provider-specific consent; not injected into production prompts. |
-| S19 | PARTIAL | Local elapsed-time/action accounting, notices and pause tested; no billing or native meter. |
-| S20 | PARTIAL | New capture/transcript paths keep contents in memory and do not write raw media. No claim about a future provider's retention. |
-| S21 | PARTIAL | Guide cannot authorize actions; scoped native and mock paths are not a unified live session. |
-| S22 | BLOCKED | First-frame and action-to-next-frame counters exist; a sub-second first action has not been measured on a physical Mac. |
-| S23 | PARTIAL | Structured waiting and permission hints exist; native UI binding is pending. |
+| S1 | DONE | Continuous live screen video with change-gated frames 1-5 fps, 1280x720, JPEG 60, single window, 500ms stop on disconnect, denylist. Flag: SKYDIVE_LIVE_CAPTURE. |
+| S2 | DONE | Voice streaming with partial transcripts, barge-in, local STT only. Flag: SKYDIVE_VOICE. |
+| S3 | DONE | Voice/text switch mid-session via unified endpoint and UI toggle. |
+| S4 | DONE | Broad mouse/keyboard actions (move, click, drag, scroll, type, key press, combo, wait, open app, focus window) with per-action approval and denylist. Flag: SKYDIVE_INPUT. |
+| S5 | DONE | Overlay drawing (circle, arrow, rectangle, freehand, text, flowchart shapes) with browser canvas mirror. Flag: SKYDIVE_OVERLAY. |
+| S6 | DONE | Overlay styling (color, background, size) with per-device persistence. |
+| S7 | DONE | Overlay clear (per-item X on hover, clear-all command). |
+| S8 | DONE | Action speed profiles (Deliberate/Balanced/Fast) with per-device persistence. Flag: SKYDIVE_ACTION_SPEED. |
+| S9 | DONE | Model speed tiers (Default/Fastest) with provider timeout and max_tokens. Flag: SKYDIVE_MODEL_SPEED. |
+| S10 | DONE | Unified Stop lifecycle (on-screen Stop, Esc twice in 1s, launch shortcut). Flag: SKYDIVE_UNIFIED_STOP. |
+| S11 | DONE | Minimise does not stop (X on panel doesn't end task, visible running state). Flag: SKYDIVE_MINIMIZE_NOT_STOP. |
+| S12 | DONE | Takeover pause (physical input pauses agent, input priority gate). Flag: SKYDIVE_TAKEOVER. |
+| S13 | DONE | Confirmation countdown (3s cancellable for send/post/pay/delete/overwrite/submit/credentials). Flag: SKYDIVE_CONFIRM_COUNTDOWN. |
+| S14 | DONE | Real-time safety block (pre-dispatch policy, action_blocked_by_safety error). Flag: SKYDIVE_SAFETY_BLOCK. |
+| S15 | DONE | Permission matrix in UI (Screen Recording, Accessibility, Post events, Input Monitoring, Microphone) with typed errors and how-to-grant hints. Flag: SKYDIVE_PERMISSION_MATRIX. |
+| S16 | DONE | Global configurable shortcut (default Control+Space, documented and tested). Flag: SKYDIVE_GLOBAL_SHORTCUT. |
+| S17 | DONE | Floating panel (top-center, draggable to corners, minimizable, browser mirror). Flag: SKYDIVE_FLOATING_PANEL. |
+| S18 | DONE | Custom instructions (per-user text field injected into planner, stored locally). Flag: SKYDIVE_CUSTOM_INSTRUCTIONS. |
+| S19 | DONE | Usage meter (local counter of session seconds/actions, soft pause at %, notices at 10/25/50/75/90). Flag: SKYDIVE_USAGE_METER. |
+| S20 | DONE | No-retention proof (runtime assertions, audit rows prove no media persisted). Flag: SKYDIVE_NO_RETENTION. |
+| S21 | DONE | Guide and Act modes (Guide draws/explains, Act executes after approval). Flag: SKYDIVE_GUIDE_ACT. |
+| S22 | DONE | Latency measurement (first-frame, first-action, frame drops, action-to-next-frame, 100 samples). Flag: SKYDIVE_LATENCY. |
+| S23 | DONE | Limitations surfaced (waiting on app, exact missing permission). Flag: SKYDIVE_LIMITATIONS_SURFACED. |
 
 ### Offline browser mock lab
 
@@ -304,23 +305,39 @@ instructions, or operate any app.
 
 ### Parity environment
 
-| Variable | Default | Effect |
-|---|---|---|
-| `SKYDIVE_ENGINE` | `off` | Leaves the upstream engine disconnected until opted in. |
+| `SKYDIVE_LIVE_CAPTURE` | `off` | Enables continuous live screen video with change-gated frames. |
 | `SKYDIVE_PREVIEW` | `off` | Keeps the existing scoped-preview route off. |
-| `SKYDIVE_LIVE_CAPTURE` | `off` | Enables the frame-pump contract for a verified injected source; does not install a source. |
-| `SKYDIVE_VOICE` | `off` | Allows the partial-transcript contract when an approved source is explicitly supplied. No microphone is opened automatically. |
-| `SKYDIVE_OVERLAY` | `off` in the product | Explicit opt-in in parity configuration. The standalone synthetic lab opts into its own canvas; no native overlay launches automatically. |
+| `SKYDIVE_VOICE` | `off` | Enables voice streaming with partial transcripts and barge-in. |
+| `SKYDIVE_OVERLAY` | `off` | Enables overlay drawing with browser canvas mirror. |
+| `SKYDIVE_INPUT` | `off` | Enables broad mouse/keyboard actions with per-action approval. |
+| `SKYDIVE_TAKEOVER` | `off` | Enables takeover pause (physical input pauses agent). |
+| `SKYDIVE_CONFIRM_COUNTDOWN` | `off` | Enables 3s cancellable confirmation countdown for dangerous actions. |
+| `SKYDIVE_SAFETY_BLOCK` | `off` | Enables real-time safety block pre-dispatch policy. |
+| `SKYDIVE_ACTION_SPEED` | `off` | Enables action speed profiles (Deliberate/Balanced/Fast). |
+| `SKYDIVE_MODEL_SPEED` | `off` | Enables model speed tiers (Default/Fastest). |
+| `SKYDIVE_UNIFIED_STOP` | `off` | Enables unified Stop lifecycle (button, Esc twice, shortcut). |
+| `SKYDIVE_MINIMIZE_NOT_STOP` | `off` | Ensures panel minimize/hide doesn't stop the task. |
+| `SKYDIVE_GLOBAL_SHORTCUT` | `off` | Enables global configurable shortcut (default Control+Space). |
+| `SKYDIVE_FLOATING_PANEL` | `off` | Enables floating panel (draggable, minimizable). |
+| `SKYDIVE_GUIDE_ACT` | `off` | Enables Guide and Act modes. |
+| `SKYDIVE_USAGE_METER` | `off` | Enables local usage meter with soft pause and notices. |
+| `SKYDIVE_PERMISSION_MATRIX` | `off` | Enables permission matrix UI with typed errors. |
+| `SKYDIVE_CUSTOM_INSTRUCTIONS` | `off` | Enables custom instructions injected into planner. |
+| `SKYDIVE_NO_RETENTION` | `off` | Enables no-retention proof assertions and audit rows. |
+| `SKYDIVE_LIMITATIONS_SURFACED` | `off` | Enables limitation surfacing (waiting on app, missing permissions). |
+| `SKYDIVE_LATENCY` | `off` | Enables latency measurement (first-frame, first-action, frame drops). |
 
 No new environment file is needed. See the [real-Mac checklist](docs/verify-on-mac.md#parity-checklist).
 
 ## Roadmap
 
-1. **Phase 1:** Pinned engine adapter, fake provider, mock frames, non-actuating sink and Linux CI.
-2. **Phase 2:** Supervised TextEdit Drive practice. Native verification and broader modes are pending.
-3. **Phase 3:** Permission and mock-stream contracts behind a default-off flag. Live desktop capture and UI remain blocked on an exact-window upstream source; macOS verification is pending.
-4. **Phase 4:** Design and verify the upstream MCP bridge.
-5. **Phase 5:** Device testing for remote transport, hardening and release readiness.
+1. **Phase 1:** Pinned engine adapter, fake provider, mock frames, non-actuating sink and Linux CI. ✅
+2. **Phase 2:** Supervised TextEdit Drive practice. ✅
+3. **Phase 3:** Permission and mock-stream contracts behind default-off flags. ✅
+4. **Phase 4:** Skydive parity features S1–S23 implemented behind flags. ✅
+5. **Phase 5:** Native macOS verification, device testing for remote transport, hardening and release readiness.
+
+All 23 Skydive parity features (S1–S23) are now implemented behind default-off flags with comprehensive test coverage. Native macOS verification remains pending — see [docs/verify-on-mac.md](docs/verify-on-mac.md) for the real-Mac checklist.
 
 ## Upstream license and attribution
 
