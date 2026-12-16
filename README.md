@@ -279,6 +279,19 @@ No all-app control, provider retention guarantee, or speed parity is claimed.
 | S22 | BLOCKED | First-frame and action-to-next-frame counters exist; a sub-second first action has not been measured on a physical Mac. |
 | S23 | PARTIAL | Structured waiting and permission hints exist; native UI binding is pending. |
 
+### Offline browser mock lab
+
+Open `http://127.0.0.1:8765/parity-lab.html` when the local desktop server
+is running, or serve the static mock without Ollama or any API key:
+
+```sh
+python3 -m http.server 17811 --bind 127.0.0.1 --directory web
+```
+
+Then open `http://127.0.0.1:17811/parity-lab.html`. This isolated demo does
+not capture your desktop, use a microphone, call a provider, write your
+instructions, or operate any app.
+
 ### Parity environment
 
 | Variable | Default | Effect |
@@ -287,7 +300,7 @@ No all-app control, provider retention guarantee, or speed parity is claimed.
 | `SKYDIVE_PREVIEW` | `off` | Keeps the existing scoped-preview route off. |
 | `SKYDIVE_LIVE_CAPTURE` | `off` | Enables the frame-pump contract for a verified injected source; does not install a source. |
 | `SKYDIVE_VOICE` | `off` | Allows the partial-transcript contract when an approved source is explicitly supplied. No microphone is opened automatically. |
-| `SKYDIVE_OVERLAY` | `off` in the product | The overlay module requires explicit enablement from its host. No native overlay launches automatically. |
+| `SKYDIVE_OVERLAY` | `off` in the product | Explicit opt-in in parity configuration. The standalone synthetic lab opts into its own canvas; no native overlay launches automatically. |
 
 No new environment file is needed. See the [real-Mac checklist](docs/verify-on-mac.md#parity-checklist).
 
