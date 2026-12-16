@@ -65,6 +65,15 @@ or include it in screenshots. For an existing checkout, pull with
 `git pull --ff-only origin main` and restart the launchers. Keep the
 existing `.env`; do not replace it with the sample.
 
+**Copy the desktop access token on your Mac:** Use `./run.sh --copy-token`
+instead of `./run.sh` to copy `APP_TOKEN` as the server starts. If the server is
+already running, use `./run.sh copy-token` in another terminal. Paste into the
+local desktop login field. This replaces the macOS clipboard without printing
+the token; it never copies `PHONE_TOKEN` and is off unless you request it.
+It does not rotate the token. Copy harmless text afterward if you use
+clipboard history or Universal Clipboard.
+
+
 ### Desktop control desk
 
 Try the [practice desk](http://127.0.0.1:8765/practice/) after starting the desktop service. It demonstrates the guide, review, and stop flow with a sample page: no token, model, or macOS permissions required.

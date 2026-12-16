@@ -38,3 +38,16 @@ def test_extra_launcher_arguments_are_not_ignored(tmp_path):
     result = invoke_without_setup(tmp_path, "phone", "extra")
     assert result.returncode == 2
     assert "Usage: ./run.sh" in result.stderr
+
+
+def test_copy_token_dispatches_before_port_and_ollama_checks(tmp_path):
+    (tmp_path / ".env").touch()
+    venv_bin = tmp_path / ".venv" / "bin"
+    venv_bin.mkdir(parents=True)
+    python = venv_bin / "python"
+    python.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+    python.chmod(0o755)
+    result = invoke_without_setup(tmp_path, "copy-token")
+    assert result.returncode == 0
+    assert result.stdout == "scripts/copy_desktop_token.py\n"
+    assert result.stderr == ""
