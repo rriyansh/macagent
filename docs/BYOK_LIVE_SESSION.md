@@ -52,3 +52,12 @@ Remaining: connect the menu to the session and Keychain, verify native capture,
 single-app input and stop on the user's Intel Mac, and then add voice streaming,
 a hotkey, and broader user-approved scope. No continuous capture or
 unrestricted mouse/keyboard control ships on this branch.
+
+## Optional Gemini fixture backend
+
+A separate Gemini 3.1 Flash-Lite adapter is available in code only, not connected
+to a launcher or enabled by default. Google [lists a free tier](https://aistudio.google.com/docs/pricing#gemini-3.1-flash-lite)
+with quotas and says it may use free-tier inputs to improve its products.
+Use only the synthetic fixture and explicitly opt in; no private desktop
+frames, microphone data, fallback, or automatic provider switching.
+Tests use a stub transport and no real API key.
