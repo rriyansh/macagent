@@ -4,34 +4,51 @@
   const S = {
     token: localStorage.getItem('token') || '',
     sid: localStorage.getItem('sid') || uid(),
-    busy: false,
-    history: [],
-    mic: false,
-    recognition: null,
-    uploads: [],
+    history: [], pending: 0, active: null, connected: false, checking: false, resetting: false,
   };
   localStorage.setItem('sid', S.sid);
 
-  const esc = (t) => t.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  const esc = (t) => String(t ?? '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
   const fmt = (t) => esc(t)
-    .replace(/```(?:\w+)?\n?([\s\S]*?)```/g, (_, c) => `<pre>${c}</pre>`)
+    .replace(/```(?:\w+)?\n?([\s\S]*?)```/g, (_, c) => '<pre>' + c + '</pre>')
     .replace(/`([^`\n]+)`/g, '<code>$1</code>')
     .replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>')
     .replace(/\n/g, '<br>');
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const log = $('#log');
-  const scroll = () => { log.scrollTop = log.scrollHeight; };
-  const setStatus = (t) => { $('#status').textContent = t; };
-  const setDot = (c) => { $('#dot').className = 'dot ' + c; };
-  const setConn = (connected) => {
-    const bar = $('#connBar');
-    const dot = $('#connDot');
-    const text = $('#connText');
-    bar.classList.toggle('hidden', !connected);
-    if (connected) { dot.className = 'dot ok'; text.textContent = 'Connected to Mac'; }
-    else { dot.className = 'dot bad'; text.textContent = 'Mac offline'; }
+  const input = $('#input');
+  const timeline = $('#timeline');
+  const composer = $('#composer');
+  const scroll = () => {
+    const viewport = $('.conversation-scroll');
+    if (viewport) viewport.scrollTop = viewport.scrollHeight;
   };
-
+  const resize = () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 120) + 'px'; };
+  const setStatus = (text, tone = '') => { $('#status').textContent = text; $('#dot').className = 'dot ' + tone; };
+  function updateControls() {
+    $('#send').disabled = !S.connected || Boolean(S.active) || S.resetting || S.pending > 0;
+    $('#newchat').disabled = !S.connected || Boolean(S.active) || S.resetting || S.pending > 0;
+    $('#checkModel').disabled = !S.connected || Boolean(S.active) || S.checking;
+    $('#stop').classList.toggle('hidden', !S.active);
+    $('#stop').disabled = Boolean(S.active?.controller.signal.aborted);
+  }
+  function setConnection(connected, text) {
+    S.connected = connected;
+    $('#connDot').className = 'dot ' + (connected ? 'ok' : 'bad');
+    $('#connText').textContent = text;
+    updateControls();
+  }
+  function addEvent(text, kind = '') {
+    const item = el('li', '', text);
+    item.setAttribute('data-kind', kind);
+    timeline.append(item);
+    if (timeline.children.length > 40) timeline.firstElementChild.remove();
+    $('#timelineEmpty').classList.add('hidden');
+  }
+  function clearTimeline() {
+    timeline.replaceChildren();
+    $('#timelineEmpty').classList.remove('hidden');
+  }
   function bubble(kind, html) {
     const b = el('div', 'msg ' + kind);
     if (html) b.innerHTML = html;
@@ -39,251 +56,411 @@
     scroll();
     return b;
   }
-
-  function addHistory(text) {
-    if (!text) return;
-    S.history.unshift(text);
-    S.history = S.history.slice(0, 50);
-    localStorage.setItem('history', JSON.stringify(S.history));
-    renderHistory();
-    renderSidebar();
+  function putDraft(text, { append = false } = {}) {
+    const current = input.value || '';
+    if (append && current.trim()) text = current.trimEnd() + '\n' + text;
+    input.value = text.slice(0, 4000);
+    resize();
+    input.focus();
   }
-
   function renderHistory() {
     const list = $('#historylist');
     list.replaceChildren();
-    S.history.forEach((t) => {
-      const b = el('button', '', t.slice(0, 60) + (t.length > 60 ? '\u2026' : ''));
-      b.onclick = () => { $('#input').value = t; $('#input').focus(); send(t); };
+    S.history.forEach((command) => {
+      const shortened = command.length > 60 ? command.slice(0, 60) + '…' : command;
+      const b = el('button', '', shortened);
+      b.type = 'button';
+      b.onclick = () => putDraft(command, { append: Boolean((input.value || '').trim()) });
       list.append(b);
     });
+    $('#historyEmpty').classList.toggle('hidden', S.history.length > 0);
     $('#history').open = S.history.length > 0;
   }
-
-  function renderSidebar() {
-    const list = $('#sidebarList');
-    if (!list) return;
-    list.replaceChildren();
-    S.history.forEach((t, i) => {
-      const b = el('button', 'sidebar-item', t.slice(0, 40));
-      b.onclick = () => { $('#input').value = t; $('#input').focus(); send(t); $('#sidebar').classList.add('hidden'); };
-      list.append(b);
-    });
+  function addHistory(text) {
+    S.history = [text, ...S.history.filter(x => x !== text)].slice(0, 50);
+    localStorage.setItem('history', JSON.stringify(S.history));
+    renderHistory();
   }
-
   function showLogin(msg) {
     $('#loginmsg').textContent = msg || '';
     $('#login').classList.remove('hidden');
-    setDot('bad');
-    setConn(false);
+    setConnection(false, 'Not connected');
+    $('#model').textContent = 'Not connected';
+    $('#modelDetail').textContent = 'Connect to check model availability.';
   }
-
   async function api(path, opts = {}) {
     const r = await fetch(path, { ...opts, headers: { ...(opts.headers || {}), Authorization: 'Bearer ' + S.token } });
-    if (r.status === 401) { showLogin('Invalid token'); throw new Error('unauthorized'); }
-    if (r.status === 429) { showLogin('Too many attempts, wait a few minutes'); throw new Error('locked'); }
+    if (r.status === 401) { showLogin('Check your access token.'); throw new Error('unauthorized'); }
+    if (r.status === 429) throw new Error('Too many requests. Try again in a minute.');
+    if (!r.ok) throw new Error('Request returned HTTP ' + r.status);
     return r;
   }
-
   async function connect() {
     if (!S.token) return showLogin();
+    if (S.checking) return;
+    S.checking = true;
+    updateControls();
+    $('#modelDetail').textContent = 'Checking…';
     try {
-      const r = await api('/api/ping');
-      const j = await r.json();
+      const j = await (await api('/api/ping')).json();
+      if (j.ok !== true) throw new Error('Invalid connection response');
       $('#login').classList.add('hidden');
-      setDot(j.model_ready ? 'ok' : 'warn');
-      setConn(true);
-      if (!j.model_ready) bubble('note', 'Model ' + j.model + ' is not downloaded on the Mac yet.');
+      $('#model').textContent = j.model || 'Ollama';
+      $('#modelDetail').textContent = j.model_ready ? 'Ready on your Mac' : 'Not ready in Ollama';
+      setConnection(true, 'Mac connected');
     } catch (e) {
-      setConn(false);
-      if (e.message !== 'unauthorized' && e.message !== 'locked') { showLogin('Cannot reach the Mac'); }
+      if (e.message !== 'unauthorized') {
+        if (!S.connected) showLogin('Could not connect: ' + e.message);
+        else $('#modelDetail').textContent = 'Connection check failed: ' + e.message;
+      }
+    } finally {
+      S.checking = false;
+      updateControls();
     }
   }
 
-  async function openFile(path) {
-    const r = await api('/api/file?path=' + encodeURIComponent(path));
-    if (!r.ok) { setStatus('cannot open file'); return; }
-    const blob = await r.blob();
-    const url = URL.createObjectURL(blob);
-    const name = path.split('/').pop();
-    const body = $('#modalbody');
-    body.replaceChildren();
-    if ((blob.type || '').startsWith('image/')) {
-      const img = el('img'); img.src = url; body.append(img);
-    } else if (blob.type === 'application/pdf') {
-      const f = el('iframe'); f.src = url; body.append(f);
-    } else {
-      body.append(el('pre', '', (await blob.text()).slice(0, 20000)));
+  let previewUrl = null;
+  let previewTrigger = null;
+  function closeFile() {
+    $('#modal').classList.add('hidden');
+    $('#modalbody').replaceChildren();
+    $('#save').onclick = null;
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    previewUrl = null;
+    previewTrigger?.focus();
+    previewTrigger = null;
+  }
+  async function openFile(path, trigger) {
+    try {
+      const blob = await (await api('/api/file?path=' + encodeURIComponent(path))).blob();
+      const name = path.split('/').pop();
+      const textPreview = (blob.type || '').startsWith('image/') || blob.type === 'application/pdf' ? null : (await blob.slice(0, 20000).text());
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      const url = previewUrl = URL.createObjectURL(blob);
+      previewTrigger = trigger;
+      $('#previewTitle').textContent = name;
+      const body = $('#modalbody');
+      body.replaceChildren();
+      if ((blob.type || '').startsWith('image/')) {
+        const img = el('img'); img.src = url; img.alt = name; body.append(img);
+      } else if (blob.type === 'application/pdf') {
+        const frame = el('iframe'); frame.src = url; frame.title = name; body.append(frame);
+      } else {
+        body.append(el('pre', '', textPreview));
+      }
+      $('#save').onclick = async () => {
+        const file = new File([blob], name, { type: blob.type });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file] }).catch(() => {});
+        else { const link = el('a'); link.href = url; link.download = name; link.click(); }
+      };
+      $('#modal').classList.remove('hidden');
+      $('#close').focus();
+    } catch (e) {
+      setStatus('Could not open file', 'bad');
     }
-    $('#save').onclick = async () => {
-      const f = new File([blob], name, { type: blob.type });
-      if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f] }).catch(() => {}); }
-      else { const a = el('a'); a.href = url; a.download = name; a.click(); }
-    };
-    $('#modal').classList.remove('hidden');
   }
 
   function confirmCard(parent, ev) {
-    const c = el('div', 'confirm');
-    c.append(el('div', '', ev.text + '?'));
-    if (Object.keys(ev.args || {}).length) c.append(el('pre', '', JSON.stringify(ev.args, null, 2)));
+    const card = el('div', 'confirm');
+    card.append(el('h3', '', 'Review before running'), el('p', '', ev.text));
+    if (Object.keys(ev.args || {}).length) card.append(el('pre', '', JSON.stringify(ev.args, null, 2)));
     const row = el('div', 'row');
+    const feedback = el('p');
+    feedback.setAttribute('role', 'status');
+    const yes = el('button', '', 'Approve');
+    const no = el('button', 'ghost', 'Deny');
+    yes.type = no.type = 'button';
+    S.pending++;
+    updateControls();
     const done = async (approve) => {
-      const r = await api('/api/confirm', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: ev.id, approve }) });
-      c.textContent = (await r.json()).message;
+      if (yes.disabled) return;
+      yes.disabled = no.disabled = true;
+      feedback.textContent = approve ? 'Sending approval…' : 'Sending denial…';
+      try {
+        const r = await api('/api/confirm', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: ev.id, approve }) });
+        const data = await r.json();
+        if (typeof data.message !== 'string') throw new Error('Invalid confirmation response');
+        feedback.textContent = data.message;
+        row.remove();
+        S.pending--;
+        addEvent('Review response received');
+        updateControls();
+        if (!S.active) setStatus(S.pending ? 'Needs your approval' : 'Review finished', S.pending ? '' : 'ok');
+      } catch (e) {
+        feedback.textContent = 'Review result not received. It may already have been handled; check your Mac before trying again.';
+        yes.disabled = no.disabled = false;
+      }
     };
-    const yes = el('button', '', 'Approve'); yes.onclick = () => done(true);
-    const no = el('button', 'ghost', 'Deny'); no.onclick = () => done(false);
-    row.append(yes, no); c.append(row); parent.append(c);
+    yes.onclick = () => done(true);
+    no.onclick = () => done(false);
+    row.append(yes, no);
+    card.append(row, feedback);
+    parent.append(card);
+  }
+
+  async function receiveEvents(stream, onEvent) {
+    const reader = stream.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    const decodeFrames = () => {
+      let end;
+      while ((end = /\r?\n\r?\n/.exec(buffer))) {
+        const lines = buffer.slice(0, end.index).split(/\r?\n/);
+        buffer = buffer.slice(end.index + end[0].length);
+        const data = lines.filter(l => l.startsWith('data:')).map(l => l.slice(5).replace(/^ /, '')).join('\n');
+        if (data) onEvent(JSON.parse(data));
+      }
+      if (buffer.length > 1_000_000) throw new Error('Response frame was too large');
+    };
+    for (;;) {
+      const { value, done } = await reader.read();
+      buffer += decoder.decode(value, { stream: !done });
+      decodeFrames();
+      if (done) break;
+    }
   }
 
   async function send(text) {
     text = text.trim();
-    if (!text || S.busy) return;
-    S.busy = true; $('#send').disabled = true;
+    if (!text || S.active || !S.connected || S.resetting || S.pending > 0) return;
+    const run = { controller: new AbortController(), terminal: false, failed: false };
+    S.active = run;
+    updateControls();
+    clearTimeline();
+    setStatus('Starting task');
+    $('#welcome').classList.add('hidden');
     bubble('user', fmt(text));
-    const a = bubble('bot');
-    const steps = el('div', 'steps'); const body = el('div', 'body');
-    a.append(steps, body);
-    let raw = ''; let current = null; let buf = '';
-
+    const answer = bubble('bot');
+    const steps = el('div', 'steps');
+    const body = el('div', 'body');
+    answer.append(steps, body);
+    let raw = '';
+    let current = null;
     const handle = (ev) => {
+      if (run.controller.signal.aborted) return;
       switch (ev.type) {
-        case 'status': setStatus(ev.text); break;
+        case 'run_started': addEvent('Task started'); break;
+        case 'status': setStatus(ev.text || 'Working'); break;
+        case 'model_turn': addEvent('Model turn ' + ev.turn); break;
         case 'tool': {
-          const args = Object.values(ev.args || {}).map(String).join(', ').slice(0, 60);
-          current = el('div', 'step');
-          current.innerHTML = `<summary>` + esc(ev.label) + (args ? ': <code>' + esc(args) + '</code>' : '') + `</summary><details open><pre>` + esc(JSON.stringify(ev.args || {}, null, 2)) + `</pre></details>`;
-          steps.append(current); break;
-        }
-        case 'result': {
-          if (!current) break;
-          const label = current.textContent.replace('\u23F3 ', '');
-          current.className = 'step ' + (ev.ok ? 'ok' : 'err');
-          current.innerHTML = `<summary><span style="color:${ev.ok ? 'var(--ink)' : 'var(--danger)'}">${ev.ok ? '\u2713' : '\u2717'}</span> ${esc(label)}</summary><details open><pre>` + esc(ev.text) + `</pre></details>`;
+          const detail = el('details', 'step');
+          const label = ev.label || ev.name || 'Tool';
+          const heading = el('summary', '', label);
+          const payload = el('pre', '', JSON.stringify(ev.args || {}, null, 2));
+          detail.append(heading, payload);
+          steps.append(detail);
+          current = { detail, heading, payload, label };
+          addEvent('Tool: ' + label);
           break;
         }
-        case 'token': raw += ev.text; body.innerHTML = fmt(raw); break;
-        case 'confirm': confirmCard(a, ev); break;
+        case 'result':
+          if (current) {
+            current.detail.classList.add(ev.ok ? 'ok' : 'err');
+            current.heading.textContent = current.label + (ev.ok ? ' · done' : ' · not completed');
+            current.payload.append(el('span', '', '\n' + (ev.text || '')));
+            current = null;
+          }
+          break;
+        case 'tool_result':
+          addEvent(ev.name + ': ' + ev.status, ev.status === 'succeeded' ? 'success' : ev.status === 'awaiting approval' ? '' : 'error');
+          break;
+        case 'token': raw += ev.text || ''; body.innerHTML = fmt(raw); break;
+        case 'confirm':
+          confirmCard(answer, ev);
+          addEvent('Action needs your approval');
+          setStatus('Needs your approval');
+          break;
         case 'final': {
+          run.terminal = true;
           body.innerHTML = fmt(ev.text || raw);
-          addHistory(text);
-          if (ev.files && ev.files.length) {
+          if (Array.isArray(ev.files) && ev.files.length) {
             const row = el('div', 'files');
-            ev.files.forEach((p) => { const b = el('button', '', '' + p.split('/').pop()); b.onclick = () => openFile(p); row.append(b); });
-            a.append(row);
-          } break;
+            ev.files.forEach((path) => {
+              if (typeof path !== 'string') return;
+              const b = el('button', '', path.split('/').pop());
+              b.type = 'button';
+              b.onclick = () => openFile(path, b);
+              row.append(b);
+            });
+            answer.append(row);
+          }
+          break;
         }
-        case 'error': a.classList.add('err'); body.textContent = ev.text; break;
+        case 'error':
+          run.failed = run.terminal = true;
+          answer.classList.add('err');
+          body.textContent = ev.text || 'The task failed.';
+          break;
         default: break;
       }
       scroll();
     };
-
     try {
-      const r = await api('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: text, session_id: S.sid }) });
-      const reader = r.body.getReader(); const dec = new TextDecoder();
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buf += dec.decode(value, { stream: true });
-        let i;
-        while ((i = buf.indexOf('\n\n')) >= 0) {
-          const chunk = buf.slice(0, i); buf = buf.slice(i + 2);
-          if (chunk.startsWith('data: ')) handle(JSON.parse(chunk.slice(6)));
-        }
+      const r = await api('/api/chat', { method: 'POST', signal: run.controller.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: text, session_id: S.sid }) });
+      if (!r.body) throw new Error('Stream unavailable');
+      await receiveEvents(r.body, handle);
+      if (run.controller.signal.aborted) throw new Error('stopped');
+      if (!run.terminal) throw new Error('The stream ended before the task reported a result.');
+      if (!run.failed && !S.pending) {
+        addHistory(text);
+        addEvent('Task completed', 'success');
+        setStatus('Complete', 'ok');
+      } else if (run.failed) {
+        addEvent('Task failed', 'error');
+        setStatus('Task failed', 'bad');
+      } else {
+        setStatus('Needs your approval');
       }
-    } catch (e) {
-      setConn(false);
-      if (e.message !== 'unauthorized') { a.classList.add('err'); body.textContent = 'Connection lost: ' + e.message; }
+    } catch (error) {
+      if (run.controller.signal.aborted) {
+        const message = 'Stopped receiving updates. An action already started may still finish.';
+        answer.append(el('p', 'subtle', message));
+        setStatus('Updates stopped');
+        addEvent(message);
+      } else {
+        answer.classList.add('err');
+        body.textContent = 'Task interrupted: ' + error.message;
+        setStatus('Task interrupted', 'bad');
+        addEvent('No completed result received', 'error');
+      }
     } finally {
-      S.busy = false; $('#send').disabled = false; setStatus('idle');
+      S.active = null;
+      updateControls();
     }
   }
 
-  const quickChips = [
-    ['\u26A1 Battery', 'What is my battery percentage?', true],
-    ['Volume', 'Set volume to 50', false],
-    ['Workspace', 'List the files in my workspace.', true],
-    ['Search web', 'Search the web for ', false],
-    ['Summarize', 'Summarize the file ', false],
-    ['Screenshot', 'Take a screenshot.', true],
-    ['Study Mode', 'start Study Mode', true],
-    ['Work Mode', 'start Work Mode', true],
-    ['Sleep Mode', 'start Sleep Mode', true],
-  ];
-  quickChips.forEach(([label, text, auto]) => {
-    const b = el('button', auto ? 'primary' : '', label);
-    b.onclick = () => { if (auto) send(text); else { const i = $('#input'); i.value = text; i.focus(); } };
+  [
+    ['Check battery', 'What is my battery percentage?'],
+    ['Explore workspace', 'List the files in my workspace.'],
+    ['Summarize a file', 'Summarize this file in my workspace: '],
+    ['Plan a task', 'Suggest a plan for this task without making changes: '],
+  ].forEach(([label, text]) => {
+    const b = el('button', '', label);
+    b.type = 'button';
+    const arrow = el('span', 'starter-arrow');
+    arrow.setAttribute('aria-hidden', 'true');
+    b.append(arrow);
+    b.onclick = () => putDraft(text, { append: Boolean((input.value || '').trim()) });
     $('#chips').append(b);
   });
 
-  const input = $('#input');
-  input.addEventListener('input', () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 120) + 'px'; });
-  input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('#composer').requestSubmit(); } });
-  $('#composer').addEventListener('submit', (e) => { e.preventDefault(); const t = input.value; input.value = ''; input.style.height = 'auto'; send(t); });
-
-  // File upload
-  const fileInput = $('#fileInput');
-  const fileBtn = $('#fileBtn');
-  if (fileBtn && fileInput) fileBtn.onclick = () => fileInput.click();
-  fileInput?.addEventListener('change', async () => {
-    const files = Array.from(fileInput.files || []);
-    if (!files.length) return;
-    S.uploads.push(...files);
-    fileInput.value = '';
-    for (const f of files) {
-      bubble('user', `<div style="margin-bottom:8px;"><strong>${esc(f.name)}</strong> (${Math.round(f.size / 1024)} KB)</div>`);
-      // Upload file to server
-      const formData = new FormData();
-      formData.append('file', f);
-      try {
-        const r = await api('/api/upload', { method: 'POST', body: formData });
-        const j = await r.json();
-        bubble('note', 'Uploaded: <code>' + esc(j.path) + '</code>');
-      } catch (err) {
-        bubble('err', 'Upload failed: ' + err.message);
-      }
-    }
+  input.addEventListener('input', resize);
+  input.addEventListener('keydown', (e) => {
+    // WebKit may report the confirming Enter after composition ends.
+    if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return;
+    e.preventDefault();
+    if (!$('#send').disabled) composer.requestSubmit();
   });
+  composer.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const text = (input.value || '').trim();
+    if ($('#send').disabled || !text) return;
+    input.value = '';
+    resize();
+    void send(text);
+  });
+  $('#stop').onclick = () => {
+    if (!S.active || S.active.controller.signal.aborted) return;
+    S.active.controller.abort();
+    updateControls();
+  };
+  $('#checkModel').onclick = () => connect();
 
-  // Voice input
   function initVoice() {
     const mic = $('#mic');
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) { mic.style.display = 'none'; return; }
-    S.recognition = new SpeechRecognition();
-    S.recognition.continuous = false;
-    S.recognition.interimResults = false;
-    S.recognition.lang = 'en-US';
-    S.recognition.onresult = (event) => {
-      const transcript = event.results[0][0].transcript;
-      $('#input').value = transcript;
-      mic.classList.remove('listening');
-      S.mic = false;
-      send(transcript);
+    const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const feedback = $('#voiceFeedback');
+    if (!Speech || typeof Speech.available !== 'function' || !('processLocally' in Speech.prototype)) {
+      mic.style.display = 'none';
+      return;
+    }
+    let recognition;
+    const say = (message) => {
+      feedback.textContent = message;
+      feedback.classList.toggle('hidden', !message);
     };
-    S.recognition.onerror = () => { mic.classList.remove('listening'); S.mic = false; };
-    S.recognition.onend = () => { mic.classList.remove('listening'); S.mic = false; };
-    mic.onclick = () => {
-      if (S.mic) { S.recognition.stop(); mic.classList.remove('listening'); S.mic = false; }
-      else { try { S.recognition.start(); mic.classList.add('listening'); S.mic = true; } catch (e) { mic.classList.remove('listening'); S.mic = false; } }
+    const notListening = () => {
+      recognition = null;
+      mic.classList.remove('listening');
+      mic.setAttribute('aria-pressed', 'false');
+    };
+    mic.onclick = async () => {
+      if (recognition) { recognition.stop(); return; }
+      mic.disabled = true;
+      try {
+        const lang = navigator.language || 'en-US';
+        if (await Speech.available({ langs: [lang], processLocally: true }) !== 'available') {
+          say('On-device dictation needs an installed browser language pack.');
+          return;
+        }
+        recognition = new Speech();
+        recognition.lang = lang;
+        recognition.processLocally = true;
+        recognition.onresult = (event) => {
+          putDraft(event.results[0][0].transcript, { append: true });
+          say('Review the draft, then send when ready.');
+        };
+        recognition.onerror = () => { notListening(); say('On-device dictation could not complete.'); };
+        recognition.onend = notListening;
+        recognition.start();
+        mic.classList.add('listening');
+        mic.setAttribute('aria-pressed', 'true');
+        say('Listening on this device…');
+      } catch (error) {
+        notListening();
+        say('On-device dictation is unavailable here.');
+      } finally {
+        mic.disabled = false;
+      }
     };
   }
 
-  $('#loginform').addEventListener('submit', (e) => { e.preventDefault(); S.token = $('#token').value.trim(); localStorage.setItem('token', S.token); connect(); });
-  $('#close').onclick = () => $('#modal').classList.add('hidden');
+  $('#loginform').addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (S.checking) return;
+    S.token = $('#token').value.trim();
+    $('#token').value = '';
+    localStorage.setItem('token', S.token);
+    void connect();
+  });
+  $('#close').onclick = closeFile;
+  $('#modal').addEventListener('keydown', e => {
+    if (e.key === 'Escape') closeFile();
+    else if (e.key === 'Tab') {
+      const first = $('#save');
+      const last = $('#close');
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    }
+  });
   $('#newchat').onclick = async () => {
-    if (S.busy) return;
-    try { await api('/api/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session_id: S.sid }) }); } catch (_) { /* ignore */ }
-    S.sid = uid(); localStorage.setItem('sid', S.sid); log.replaceChildren(); bubble('note', 'New conversation');
+    if ($('#newchat').disabled) return;
+    S.resetting = true;
+    updateControls();
+    try {
+      await api('/api/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session_id: S.sid }) });
+      S.sid = uid();
+      localStorage.setItem('sid', S.sid);
+      log.replaceChildren();
+      clearTimeline();
+      $('#welcome').classList.remove('hidden');
+      setStatus('Idle');
+      input.focus();
+    } catch (error) {
+      setStatus('Could not start a new session', 'bad');
+    } finally {
+      S.resetting = false;
+      updateControls();
+    }
   };
-  $('#sidebarBtn')?.addEventListener('click', () => $('#sidebar')?.classList.toggle('hidden'));
-  $('#newchatSidebar')?.addEventListener('click', $('#newchat').onclick);
 
-  bubble('note', 'Tip: press Enter to send or Shift+Enter for a new line.');
-  connect();
   initVoice();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
-  try { const h = JSON.parse(localStorage.getItem('history') || '[]'); S.history = h; renderHistory(); renderSidebar(); } catch (_) { /* ignore */ }
+  try {
+    const saved = JSON.parse(localStorage.getItem('history') || '[]');
+    if (Array.isArray(saved)) S.history = saved.filter(t => typeof t === 'string').slice(0, 50);
+  } catch (_) { /* use an empty history */ }
+  renderHistory();
+  updateControls();
+  void connect();
 })();

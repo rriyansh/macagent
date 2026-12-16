@@ -87,7 +87,10 @@ mkdir -p logs
 source .venv/bin/activate
 
 # --- Ollama lifecycle: start if needed, wait, ensure the model is present ---
-if ! curl -sf "$OLLAMA_URL/api/tags" >/dev/null 2>&1; then
+ollama_ready() {
+  curl --connect-timeout 1 --max-time 2 -fsS "$OLLAMA_URL/api/tags" >/dev/null 2>&1
+}
+if ! ollama_ready; then
   echo "Starting Ollama..."
   case "$(cfg OLLAMA_FLASH_ATTN)" in
     0|false|no) FLASH_ATTENTION=0 ;;
@@ -99,9 +102,9 @@ if ! curl -sf "$OLLAMA_URL/api/tags" >/dev/null 2>&1; then
   esac
   OLLAMA_FLASH_ATTENTION="$FLASH_ATTENTION" OLLAMA_NUM_PARALLEL=1 OLLAMA_MAX_LOADED_MODELS="$LOADED_MODELS" \
     nohup ollama serve >logs/ollama.log 2>&1 &
-  for _ in $(seq 1 40); do curl -sf "$OLLAMA_URL/api/tags" >/dev/null 2>&1 && break; sleep 1; done
+  for _ in $(seq 1 40); do ollama_ready && break; sleep 1; done
 fi
-curl -sf "$OLLAMA_URL/api/tags" >/dev/null 2>&1 || { echo "Ollama did not start; see logs/ollama.log" >&2; exit 1; }
+ollama_ready || { echo "Ollama did not start; see logs/ollama.log" >&2; exit 1; }
 ollama list | awk 'NR>1{print $1}' | grep -qx "$MODEL" || { echo "Model $MODEL not installed. Run: ollama pull $MODEL" >&2; exit 1; }
 
 # Keep legacy desktop endpoints off the network. Share only the phone port.

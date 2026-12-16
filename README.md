@@ -73,13 +73,60 @@ With no Skydive flag, launchers continue to use the existing desktop and phone p
 
 ### Check Ollama discovery
 
-Use a bounded diagnostic before running the launcher:
+The launcher caps each Ollama tag request at two seconds. To run the same bounded check manually:
 
 ```sh
 curl --connect-timeout 1 --max-time 2 -fsS http://127.0.0.1:11434/api/tags
 ```
 
 Use the configured local endpoint if it differs. A timeout means the endpoint did not answer within two seconds; it does not prove a model is missing. Check that Ollama is running before retrying.
+
+### Desktop control desk
+
+Start with a typed task or a starter card. Cards and recent commands fill
+the draft without sending it. Use **Send** or Enter, with Shift+Enter for
+a new line. Recent command text is saved in this browser, so only use a
+trusted browser profile. Enter used to pick an input-method (IME) candidate does not
+submit, and you can keep editing a draft during an earlier task.
+
+The **Run activity** panel shows live events from the desktop service.
+Tool calls and results appear in the conversation, and any proposed
+state-changing action is shown with its arguments and separate Approve
+and Deny buttons. Resolve pending reviews before starting another task
+or a new session. **Stop receiving** disconnects the browser's task
+stream; it does not undo or guarantee interruption of OS work already
+dispatched. It does not approve or deny pending proposals.
+
+**Check connection** checks the local Ollama model without sending a
+task. Dictation is shown only in browsers that support browser-managed
+on-device speech recognition. It needs microphone permission and an
+installed language pack; transcripts fill the draft and are never
+submitted automatically. There is no network speech fallback.
+
+The interface takes design cues from the live activity and owner review
+flows of [Open Skydive](https://valen-team.github.io/open-skydive/) and
+[OpenAI Skydive](https://openai.com/index/meet-skydive/). It does not add
+full-screen capture, native mouse takeover, or arbitrary keyboard
+control. It leaves the optional scoped native tools and the separate
+iPhone companion unchanged.
+
+### Readiness and model selection
+
+```sh
+curl -fsS http://127.0.0.1:8765/api/health
+curl -fsS http://127.0.0.1:8765/api/health/ready
+.venv/bin/python scripts/ollama_model.py
+.venv/bin/python scripts/ollama_model.py --check --model qwen3:4b
+```
+
+The basic endpoint checks that FastAPI is alive. Readiness checks loopback
+Ollama, installed local tags, disk space, audit storage, and startup
+warm-up. A successful startup probe stays ready only while the fast model is still loaded. `checks.fast_model_loaded` is false when it was unloaded and null when unverified or the warm-up check was skipped. Readiness never reloads a model. `checks.model_warm_ms` is the historical warm-model probe, not a guarantee
+about response speed. If you switch tags, keep `OLLAMA_MODEL`,
+`OLLAMA_FAST_MODEL`, and `OLLAMA_REASONING_MODEL` aligned unless you
+intentionally install and route to different models. Turn off automatic
+warm-up with `OLLAMA_WARMUP=false`; loading a second model requires a
+separate opt-in and enough RAM.
 
 ## Environment
 

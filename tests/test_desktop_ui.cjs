@@ -7,46 +7,210 @@ const { runInNewContext } = require('node:vm');
 const web = join(__dirname, '../web');
 const html = readFileSync(join(web, 'index.html'), 'utf8');
 const script = readFileSync(join(web, 'app.js'), 'utf8');
-
-function startDesktop() {
-  const makeElement = () => ({
-    attrs: {},
-    children: [],
-    classList: { add() {}, remove() {}, toggle() {} },
-    style: {},
-    replaceChildren() { this.children = []; },
-    append(...children) { this.children.push(...children); },
-    addEventListener(name, callback) { this[name] = callback; },
-  });
-  const elements = new Map(
-    [...html.matchAll(/\bid="([^"]+)"/g)].map(([, id]) => ['#' + id, makeElement()]),
-  );
-  const values = new Map([['history', JSON.stringify(['Earlier test message'])]]);
-  runInNewContext(script, {
-    document: {
-      querySelector: (selector) => elements.get(selector) ?? null,
-      createElement: () => makeElement(),
-    },
-    localStorage: {
-      getItem: (key) => values.get(key) ?? null,
-      setItem: (key, value) => values.set(key, value),
-    },
-    crypto: { randomUUID: () => 'fixture-session' },
-    window: {},
-    navigator: {},
-  });
-  return elements;
-}
-
-test('desktop initializes when optional upload and sidebar controls are absent', () => {
-  const elements = startDesktop();
-  assert.equal(typeof elements.get('#loginform').submit, 'function');
-  assert.equal(typeof elements.get('#newchat').onclick, 'function');
-  assert.equal(elements.get('#mic').style.display, 'none');
+const flush = () => new Promise(resolve => setImmediate(resolve));
+const event = (event) => 'data: ' + JSON.stringify(event) + '\n\n';
+const encode = text => new TextEncoder().encode(text);
+const fixture = (parts) => ({
+  ok: true,
+  body: { getReader: () => ({ read: async () => parts.length
+    ? { value: encode(parts.shift()), done: false }
+    : { done: true } }) },
 });
 
-test('desktop rehydrates local history with no sidebar markup', () => {
-  const elements = startDesktop();
-  assert.equal(elements.get('#historylist').children[0].textContent, 'Earlier test message');
-  assert.equal(elements.get('#history').open, true);
+function startDesktop(options = {}) {
+  const requests = [];
+  const values = new Map([['history', JSON.stringify(['Earlier test message'])]]);
+  if (options.connected) values.set('token', 'fixture-token');
+  function element(tag = 'div') {
+    const classes = new Set();
+    return {
+      tag, children: [], style: {}, attrs: {}, textContent: '', value: '', focused: false,
+      classList: {
+        add: c => classes.add(c),
+        remove: c => classes.delete(c),
+        toggle(c, state) { if (state) classes.add(c); else classes.delete(c); },
+        contains: c => classes.has(c),
+      },
+      replaceChildren() { this.children = []; },
+      append(...children) {
+        for (const child of children) child.parent = this;
+        this.children.push(...children);
+      },
+      remove() {
+        if (this.parent) this.parent.children = this.parent.children.filter(c => c !== this);
+      },
+      focus() { this.focused = true; },
+      setAttribute(name, value) { this.attrs[name] = value; },
+      addEventListener(name, cb) { this[name] = cb; },
+    };
+  }
+  const elements = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(([, id]) => ['#' + id, element()]));
+  runInNewContext(script, {
+    document: { querySelector: s => elements.get(s) ?? null, createElement: element },
+    localStorage: { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) },
+    crypto: { randomUUID: () => 'fixture-session' },
+    navigator: { language: 'en-IN' }, window: options.window || {}, TextDecoder, AbortController,
+    fetch: async (path, opts) => {
+      requests.push([path, opts]);
+      if (path === '/api/ping') return { ok: true, json: async () => ({ ok: true, model: 'fixture', model_ready: true }) };
+      if (path === '/api/confirm') return { ok: true, json: async () => ({ message: 'Fixture review receipt' }) };
+      if (path === '/api/reset') return { ok: true };
+      if (path === '/api/chat') return options.chat?.(opts) ?? fixture([event({ type: 'final', text: 'Fixture answer' })]);
+      throw new Error('Unexpected path: ' + path);
+    },
+  });
+  const get = id => elements.get('#' + id);
+  const input = get('input');
+  const composer = get('composer');
+  composer.requestSubmit = () => composer.submit({ preventDefault() {} });
+  return {
+    get, requests, input, submit: () => composer.requestSubmit(),
+    press(key, options = {}) {
+      const e = { key, ...options, preventDefault() { this.prevented = true; } };
+      input.keydown(e);
+      return !!e.prevented;
+    },
+    messages: () => requests.filter(r => r[0] === '/api/chat').map(r => JSON.parse(r[1].body).message),
+  };
+}
+
+test('desktop initializes and keeps unavailable on-device speech hidden', () => {
+  const ui = startDesktop();
+  assert.equal(typeof ui.get('loginform').submit, 'function');
+  assert.equal(typeof ui.get('newchat').onclick, 'function');
+  assert.equal(ui.get('mic').style.display, 'none');
+  assert.equal(ui.get('send').disabled, true);
+});
+
+test('history or starter cards fill a draft without dispatching', async () => {
+  const ui = startDesktop({ connected: true });
+  await flush();
+  assert.equal(ui.get('history').open, true);
+  assert.equal(ui.get('modelDetail').textContent, 'Ready on your Mac');
+  ui.get('historylist').children[0].onclick();
+  assert.equal(ui.input.value, 'Earlier test message');
+  ui.get('chips').children[0].onclick();
+  assert.equal(ui.input.value, 'Earlier test message\nWhat is my battery percentage?');
+  assert.deepEqual(ui.messages(), []);
+});
+
+test('desktop Enter respects composition, WebKit fallback, and Shift+Enter', async () => {
+  const ui = startDesktop({ connected: true });
+  await flush();
+  ui.input.value = 'Fixture draft';
+  assert.equal(ui.press('Enter', { isComposing: true }), false);
+  assert.equal(ui.press('Enter', { keyCode: 229 }), false);
+  assert.equal(ui.press('Enter', { shiftKey: true }), false);
+  assert.equal(ui.input.value, 'Fixture draft');
+  assert.deepEqual(ui.messages(), []);
+  assert.equal(ui.press('Enter'), true);
+  assert.equal(ui.input.value, '');
+  assert.deepEqual(ui.messages(), ['Fixture draft']);
+});
+
+test('desktop preserves the next draft while streaming and parses split frames', async () => {
+  let finish;
+  let index = 0;
+  const ui = startDesktop({
+    connected: true,
+    chat: () => ({
+      ok: true,
+      body: { getReader: () => ({ read: () => {
+        if (index++ === 0) return Promise.resolve({ value: encode('data: {"type":"run_'), done: false });
+        if (index === 2) return new Promise(resolve => { finish = resolve; });
+        return Promise.resolve({ done: true });
+      } }) },
+    }),
+  });
+  await flush();
+  ui.input.value = 'First';
+  ui.press('Enter');
+  ui.input.value = 'Second';
+  ui.press('Enter');
+  ui.submit();
+  assert.equal(ui.get('send').disabled, true);
+  assert.equal(ui.input.value, 'Second');
+  assert.deepEqual(ui.messages(), ['First']);
+  await flush();
+  finish({ value: encode('started"}\r\n\r\n' + event({ type: 'final', text: 'Done' })), done: false });
+  await flush();
+  assert.equal(ui.get('send').disabled, false);
+  assert.equal(ui.input.value, 'Second');
+  assert.equal(ui.get('status').textContent, 'Complete');
+  assert.deepEqual(ui.get('timeline').children.map(el => el.textContent), ['Task started', 'Task completed']);
+});
+
+test('a proposal waits for a separate review and sends exactly one decision', async () => {
+  const ui = startDesktop({ connected: true, chat: () => fixture([
+    event({ type: 'confirm', id: 'one-time', text: 'Write fixture.txt', args: { path: 'fixture.txt' } }),
+    event({ type: 'final', text: 'Review needed' }),
+  ]) });
+  await flush();
+  ui.input.value = 'Write a file';
+  ui.submit();
+  await flush();
+  assert.equal(ui.get('status').textContent, 'Needs your approval');
+  assert.equal(ui.get('newchat').disabled, true);
+  assert.equal(ui.get('send').disabled, true);
+  assert.equal(ui.requests.filter(r => r[0] === '/api/confirm').length, 0);
+  const card = ui.get('log').children[1].children[2];
+  const no = card.children[3].children[1];
+  await Promise.all([no.onclick(), no.onclick()]);
+  const confirms = ui.requests.filter(r => r[0] === '/api/confirm');
+  assert.equal(confirms.length, 1);
+  assert.deepEqual(JSON.parse(confirms[0][1].body), { id: 'one-time', approve: false });
+  assert.equal(ui.get('status').textContent, 'Review finished');
+  assert.equal(ui.get('newchat').disabled, false);
+});
+
+test('stopping disconnects the response and never claims an action was undone', async () => {
+  const ui = startDesktop({ connected: true, chat: ({ signal }) => ({
+    ok: true,
+    body: { getReader: () => ({ read: () => new Promise((resolve, reject) => {
+      signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+    }) }) },
+  }) });
+  await flush();
+  ui.input.value = 'Fixture task';
+  ui.submit();
+  await flush();
+  ui.get('stop').onclick();
+  await flush();
+  assert.equal(ui.get('status').textContent, 'Updates stopped');
+  assert.match(ui.get('timeline').children[0].textContent, /action already started may still finish/);
+  assert.equal(ui.get('send').disabled, false);
+});
+
+test('a stream ending without a terminal result does not enter recent commands', async () => {
+  const ui = startDesktop({ connected: true, chat: () => fixture([event({ type: 'token', text: 'Partial…' })]) });
+  await flush();
+  ui.input.value = 'Interrupted';
+  ui.submit();
+  await flush();
+  assert.equal(ui.get('status').textContent, 'Task interrupted');
+  assert.notEqual(ui.get('historylist').children[0].textContent, 'Interrupted');
+});
+
+
+test('dictation requests local speech and appends a draft instead of sending', async () => {
+  let instance, availability;
+  class SpeechRecognition {
+    static async available(options) { availability = options; return 'available'; }
+    get processLocally() { return this.local; }
+    set processLocally(value) { this.local = value; }
+    start() { instance = this; }
+    stop() { this.onend(); }
+  }
+  const ui = startDesktop({ connected: true, window: { SpeechRecognition } });
+  await flush();
+  ui.input.value = 'Existing task';
+  await ui.get('mic').onclick();
+  assert.equal(availability.processLocally, true);
+  assert.equal(availability.langs[0], 'en-IN');
+  assert.equal(instance.processLocally, true);
+  instance.onresult({ results: [[{ transcript: 'Voice draft' }]] });
+  instance.onend();
+  assert.equal(ui.input.value, 'Existing task\nVoice draft');
+  assert.deepEqual(ui.messages(), []);
+  assert.equal(ui.get('mic').attrs['aria-pressed'], 'false');
 });
