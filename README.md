@@ -104,6 +104,16 @@ curl --connect-timeout 1 --max-time 2 -fsS http://127.0.0.1:11434/api/tags
 
 Use the configured local endpoint if it differs. A timeout means the endpoint did not answer within two seconds; it does not prove a model is missing. Check that Ollama is running before retrying.
 
+### Copy the desktop token locally (macOS)
+
+If you need to sign in to the desktop, run this explicitly from an interactive terminal on the Mac after setup:
+
+```sh
+.venv/bin/python scripts/copy_desktop_token.py
+```
+
+Paste into the local Mac Agent login field only. The command does not print the token or copy it automatically; it reads the desktop `APP_TOKEN` and replaces the system clipboard for this request. Clipboard managers and Universal Clipboard can retain or sync copied content, so clear or replace it after use. This command never copies the separate phone token.
+
 ### Desktop control desk
 
 Try the [practice desk](http://127.0.0.1:8765/practice/) after starting the desktop service. It demonstrates the guide, review, and stop flow with a sample page: no token, model, or macOS permissions required.
