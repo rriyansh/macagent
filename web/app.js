@@ -94,14 +94,15 @@
     $('#loginmsg').textContent = msg || '';
     $('#login').classList.remove('hidden');
     setConnection(false, 'Not connected');
+    skydivePreview.setEnabled(false);
     $('#model').textContent = 'Not connected';
     $('#modelDetail').textContent = 'Connect to check model availability.';
   }
-  async function api(path, opts = {}) {
+  async function api(path, opts = {}, allowError = false) {
     const r = await fetch(path, { ...opts, headers: { ...(opts.headers || {}), Authorization: 'Bearer ' + S.token } });
     if (r.status === 401) { showLogin('Check your access token.'); throw new Error('unauthorized'); }
     if (r.status === 429) throw new Error('Too many requests. Try again in a minute.');
-    if (!r.ok) throw new Error('Request returned HTTP ' + r.status);
+    if (!r.ok && !allowError) throw new Error('Request returned HTTP ' + r.status);
     return r;
   }
   async function connect() {
@@ -117,6 +118,7 @@
       $('#model').textContent = j.model || 'Ollama';
       $('#modelDetail').textContent = j.model_ready ? 'Ready on your Mac' : 'Not ready in Ollama';
       setConnection(true, 'Mac connected');
+      skydivePreview.setEnabled(j.skydive_preview === true);
     } catch (e) {
       if (e.message !== 'unauthorized') {
         if (!S.connected) showLogin('Could not connect: ' + e.message);
@@ -600,6 +602,7 @@
       await api('/api/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session_id: S.sid }) });
       cancelVoice();
       closeScreenPreview();
+      skydivePreview.stop();
       S.sid = uid();
       localStorage.setItem('sid', S.sid);
       log.replaceChildren();
@@ -615,11 +618,115 @@
     }
   };
 
+
+  function initSkydivePreview() {
+    const panel = $('#skydivePreview'), start = $('#skydiveStart'), stopButton = $('#skydiveStop');
+    const target = $('#skydiveTarget'), status = $('#skydiveStatus'), frame = $('#skydiveFrame');
+    const names = {
+      'ai.openskydive.fixture': 'FixtureApp', 'com.apple.finder': 'Finder',
+      'com.apple.Notes': 'Notes', 'com.apple.TextEdit': 'TextEdit',
+    };
+    const reasons = {
+      frame_capture_blocked: 'No verified exact-window source is available.',
+      native_window_not_approved: 'Approve this exact window locally first.',
+      skydive_requires_screen_recording: 'Screen Recording permission is missing.',
+      skydive_requires_accessibility: 'Accessibility permission is missing.',
+      skydive_requires_permissions: 'Required macOS permissions are missing.',
+      skydive_preview_busy: 'Another preview is already open.',
+      skydive_audit_unavailable: 'The local audit log is unavailable.',
+    };
+    let enabled = false, run = null;
+    function stop(message = 'Preview stopped.') {
+      const old = run;
+      run = null;
+      old?.abort();
+      frame.removeAttribute('src');
+      frame.classList.add('hidden');
+      start.disabled = !enabled;
+      stopButton.disabled = true;
+      target.disabled = false;
+      status.textContent = message;
+    }
+    function setEnabled(value) {
+      enabled = value;
+      panel.classList.toggle('hidden', !enabled);
+      if (!enabled) stop('Preview is off.');
+      else if (!run) start.disabled = false;
+    }
+    async function begin() {
+      const id = target.value;
+      if (!enabled || run || !Object.hasOwn(names, id)) return;
+      const controller = run = new AbortController();
+      start.disabled = true;
+      stopButton.disabled = false;
+      target.disabled = true;
+      status.textContent = 'Opening ' + names[id] + '…';
+      let final = 'Preview ended.';
+      try {
+        const response = await api('/api/desktop/preview?app_id=' + encodeURIComponent(id),
+          { signal: controller.signal, cache: 'no-store' }, true);
+        if (run !== controller) return;
+        if (!response.ok) {
+          const body = await response.json().catch(() => ({}));
+          final = Object.hasOwn(reasons, body.detail) ? reasons[body.detail] : 'Preview unavailable.';
+          return;
+        }
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let pending = '';
+        try {
+          while (run === controller) {
+            const item = await reader.read();
+            if (item.done || run !== controller) break;
+            pending += decoder.decode(item.value, { stream: true });
+            let end;
+            while ((end = pending.indexOf('\n\n')) >= 0) {
+              const packet = pending.slice(0, end);
+              pending = pending.slice(end + 2);
+              if (packet.length > 401000) throw new Error('Oversized frame');
+              const match = packet.match(/^event: (frame|paused|done)\ndata: (.*)$/);
+              if (!match) continue;
+              const data = JSON.parse(match[2]);
+              if (match[1] === 'paused') {
+                final = Object.hasOwn(reasons, data.reason) ? reasons[data.reason] : 'Preview paused safely.';
+                return;
+              }
+              if (match[1] === 'done') return;
+              if (data.backend !== 'skydive' || data.target !== id ||
+                  typeof data.data !== 'string' || data.data.length > 400000 ||
+                  !/^[A-Za-z0-9+/]+={0,2}$/.test(data.data) ||
+                  !Number.isInteger(data.fps) || data.fps < 1 || data.fps > 5)
+                throw new Error('Invalid frame');
+              frame.src = 'data:image/jpeg;base64,' + data.data;
+              frame.classList.remove('hidden');
+              status.textContent = names[id] + ' · ' + data.fps + ' fps';
+            }
+            if (pending.length > 401000) throw new Error('Oversized frame');
+          }
+        } finally {
+          await reader.cancel?.().catch(() => {});
+          reader.releaseLock?.();
+        }
+      } catch (_) {
+        final = 'Preview unavailable.';
+      } finally {
+        if (run === controller) stop(final);
+      }
+    }
+    start.onclick = () => void begin();
+    stopButton.onclick = () => stop();
+    document.addEventListener('visibilitychange', () => { if (document.hidden && run) stop(); });
+    setEnabled(false);
+    return { setEnabled, stop };
+  }
+
   const cancelVoice = initVoice();
+  const skydivePreview = initSkydivePreview();
   const closeScreenPreview = initScreenPreview();
   window.addEventListener?.('pagehide', () => {
     cancelVoice();
     closeScreenPreview();
+    skydivePreview.stop();
   });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
   try {

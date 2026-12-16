@@ -41,23 +41,29 @@ function startDesktop(options = {}) {
       },
       focus() { this.focused = true; },
       setAttribute(name, value) { this.attrs[name] = value; },
+      removeAttribute(name) { delete this.attrs[name]; delete this[name]; },
       addEventListener(name, cb) { this[name] = cb; },
     };
   }
   const elements = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(([, id]) => ['#' + id, element()]));
   const lifecycle = {};
+  function listen(name, callback) {
+    const previous = lifecycle[name];
+    lifecycle[name] = (...args) => { previous?.(...args); callback(...args); };
+  }
   const doc = { querySelector: s => elements.get(s) ?? null, createElement: element,
-    hidden: false, addEventListener: (name, cb) => { lifecycle[name] = cb; } };
+    hidden: false, addEventListener: listen };
   runInNewContext(script, {
     document: doc,
     localStorage: { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) },
     crypto: { randomUUID: () => 'fixture-session' },
     navigator: { language: 'en-IN', mediaDevices: options.media },
-    window: { addEventListener: (name, cb) => { lifecycle[name] = cb; }, ...options.window },
+    window: { addEventListener: listen, ...options.window },
     TextDecoder, AbortController, setTimeout, clearTimeout,
     fetch: async (path, opts) => {
       requests.push([path, opts]);
-      if (path === '/api/ping') return { ok: true, json: async () => ({ ok: true, model: 'fixture', model_ready: true }) };
+      if (path === '/api/ping') return { ok: true, json: async () => ({ ok: true, model: 'fixture', model_ready: true, skydive_preview: options.skydive === true }) };
+      if (path.startsWith('/api/desktop/preview?')) return options.preview?.(opts);
       if (path === '/api/confirm') return { ok: true, json: async () => ({ message: 'Fixture review receipt' }) };
       if (path === '/api/reset') return { ok: true };
       if (path === '/api/chat/stop') return options.stop?.(opts) ?? { ok: true, json: async () => ({ status: 'stopped' }) };
@@ -332,4 +338,54 @@ test('local dictation shows interim text, appends each final once, never sends a
   rec.onresult({ resultIndex: 2, results: [p('Read my note', true), p('Summarize', true), p('late', true)] });
   assert.equal(ui.input.value, 'Read my note\nSummarize');
   assert.deepEqual(ui.messages(), []);
+});
+
+test('Skydive preview starts hidden, and flag off makes zero preview requests', async () => {
+  const ui = startDesktop({ connected: true });
+  await flush();
+  assert.equal(ui.get('skydivePreview').classList.contains('hidden'), true);
+  ui.get('skydiveTarget').value = 'ai.openskydive.fixture';
+  ui.get('skydiveStart').onclick();
+  assert.equal(ui.requests.filter(r => r[0].startsWith('/api/desktop/preview?')).length, 0);
+});
+
+test('Skydive preview surfaces exact-window source refusal without fallback', async () => {
+  const ui = startDesktop({ connected: true, skydive: true, preview: () => ({
+    ok: false, status: 503, json: async () => ({ detail: 'frame_capture_blocked' }),
+  }) });
+  await flush();
+  assert.equal(ui.get('skydivePreview').classList.contains('hidden'), false);
+  assert.equal(ui.requests.filter(r => r[0].startsWith('/api/desktop/preview?')).length, 0);
+  ui.get('skydiveTarget').value = 'ai.openskydive.fixture';
+  ui.get('skydiveStart').onclick();
+  await flush();
+  assert.equal(ui.get('skydiveStatus').textContent, 'No verified exact-window source is available.');
+  assert.equal(ui.get('skydiveFrame').src, undefined);
+});
+
+test('Skydive preview renders only the selected mock frame and clears it on stop', async () => {
+  let signal, finish;
+  const image = '/9hGaXh0dXJl/9k=';
+  const ui = startDesktop({ connected: true, skydive: true, preview: (opts) => {
+    signal = opts.signal;
+    let calls = 0;
+    return { ok: true, body: { getReader: () => ({
+      read: async () => calls++ === 0
+        ? { value: encode('event: frame\ndata: ' + JSON.stringify({
+          backend: 'skydive', target: 'ai.openskydive.fixture', fps: 2, data: image,
+        }) + '\n\n'), done: false }
+        : new Promise(resolve => { finish = resolve; }),
+      cancel: async () => {},
+    }) } };
+  } });
+  await flush();
+  ui.get('skydiveTarget').value = 'ai.openskydive.fixture';
+  ui.get('skydiveStart').onclick();
+  await flush();
+  assert.equal(ui.get('skydiveStatus').textContent, 'FixtureApp · 2 fps');
+  assert.equal(ui.get('skydiveFrame').src, 'data:image/jpeg;base64,' + image);
+  ui.get('skydiveStop').onclick();
+  assert.equal(signal.aborted, true);
+  assert.equal(ui.get('skydiveFrame').src, undefined);
+  finish({ done: true });
 });

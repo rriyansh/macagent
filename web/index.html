@@ -94,6 +94,20 @@
       <button id="screenShare" type="button" class="ghost" disabled>Choose screen source</button>
       <p id="screenStatus" role="status">Screen preview is off.</p>
       <video id="screenVideo" class="hidden" aria-label="Local screen preview" autoplay muted playsinline></video>
+      <div id="skydivePreview" class="hidden">
+        <strong>Skydive preview (local only)</strong>
+        <label for="skydiveTarget">Approved app</label>
+        <select id="skydiveTarget">
+          <option value="ai.openskydive.fixture">FixtureApp</option>
+          <option value="com.apple.finder">Finder</option>
+          <option value="com.apple.Notes">Notes</option>
+          <option value="com.apple.TextEdit">TextEdit</option>
+        </select>
+        <button id="skydiveStart" type="button" class="ghost">Start scoped preview</button>
+        <button id="skydiveStop" type="button" class="ghost" disabled>Stop</button>
+        <p id="skydiveStatus" role="status">Preview is off.</p>
+        <img id="skydiveFrame" class="hidden" alt="Live preview of the approved Mac window" width="320">
+      </div>
     </section>
     <div class="model-panel"><span class="eyebrow">LOCAL MODEL</span><strong id="model">Not connected</strong><span id="modelDetail">Connect to check model availability.</span><button id="checkModel" type="button" class="ghost" disabled>Check connection</button></div>
   </aside>
