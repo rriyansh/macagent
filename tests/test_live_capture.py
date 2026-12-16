@@ -52,10 +52,49 @@ class CaptureTests(unittest.IsolatedAsyncioTestCase):
                 self.assertGreaterEqual(source.calls, 3)
                 self.assertGreaterEqual(metrics.dropped_frames, 1)
                 self.assertIsNotNone(metrics.first_frame_ms)
+                self.assertIsNotNone(metrics.first_action_after_frame_ms)
                 self.assertIsNotNone(metrics.action_to_next_frame_ms)
                 self.assertIn(metrics.fps_budget, range(1, 6))
             with self.assertRaisesRegex(SessionDenied, "capture_stopped"):
                 await pump.next_frame()
+
+    async def test_disconnect_cancels_inflight_source_and_wakes_reader(self):
+        entered = asyncio.Event()
+        cancelled = asyncio.Event()
+
+        class BlockingSource(FakeSource):
+            async def capture(self, window):
+                entered.set()
+                try:
+                    await asyncio.Future()
+                finally:
+                    cancelled.set()
+
+        connected = True
+        with patch.dict("os.environ", {"SKYDIVE_LIVE_CAPTURE": "on"}):
+            async with CapturePump(BlockingSource(), LEASE, approved=lambda: LEASE,
+                                   connected=lambda: connected) as pump:
+                await asyncio.wait_for(entered.wait(), 0.5)
+                connected = False
+                await asyncio.wait_for(cancelled.wait(), 0.5)
+                with self.assertRaisesRegex(SessionDenied, "capture_disconnected"):
+                    await asyncio.wait_for(pump.next_frame(), 0.5)
+
+    async def test_revocation_during_privacy_check_never_reads_pixels(self):
+        current = LEASE
+
+        class RevokedSource(FakeSource):
+            async def safe_window(self, window):
+                nonlocal current
+                current = Lease(WINDOW, "revoked")
+                return True
+
+        source = RevokedSource()
+        with patch.dict("os.environ", {"SKYDIVE_LIVE_CAPTURE": "on"}):
+            async with CapturePump(source, LEASE, approved=lambda: current) as pump:
+                with self.assertRaisesRegex(SessionDenied, "capture_approval_changed"):
+                    await asyncio.wait_for(pump.next_frame(), 0.5)
+        self.assertEqual(source.calls, 0)
 
     async def test_duplicate_frames_are_not_delivered(self):
         source = FakeSource(repeat=True)
