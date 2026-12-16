@@ -5,47 +5,86 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Mac Agent">
 <meta name="theme-color" content="#FAFAFA">
 <link rel="manifest" href="/manifest.json">
 <link rel="apple-touch-icon" href="/icon-180.png">
 <link rel="stylesheet" href="/phone/palette.css">
 <link rel="stylesheet" href="/style.css">
-<title>Mac Agent</title>
+<title>Mac Agent · Desktop workspace</title>
 </head>
 <body>
+<a class="skip" href="#input">Skip to task input</a>
 <div id="login" class="overlay hidden">
-  <form id="loginform" class="card">
-    <h2>Mac Agent</h2>
-    <input id="token" type="password" name="password" autocomplete="current-password" placeholder="Access token" autocapitalize="off" autocorrect="off" spellcheck="false">
+  <form id="loginform" class="card" aria-labelledby="loginTitle">
+    <span class="eyebrow">DESKTOP WORKSPACE</span>
+    <h2 id="loginTitle">Connect to your Mac</h2>
+    <p>The desktop agent requires your local access token.</p>
+    <label for="token">Access token</label>
+    <input id="token" type="password" name="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false">
     <button type="submit">Connect</button>
-    <p id="loginmsg"></p>
+    <p id="loginmsg" role="status"></p>
   </form>
 </div>
-<div id="connBar" class="connbar hidden">
-  <span class="dot" id="connDot"></span>
-  <span id="connText">Connecting&hellip;</span>
-</div>
-<header>
-  <span class="dot" id="dot"></span>
-  <h1>Mac Agent</h1>
-  <span id="status">idle</span>
-  <button id="newchat" type="button" aria-label="New chat"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="m4 8 8-4.5L20 8l-8 4.5L4 8Z"/><path d="m4 12 8 4.5 8-4.5M4 16l8 4.5 8-4.5"/></svg></span>
+    <h1>Mac Agent</h1>
+    <span class="header-slash" aria-hidden="true">/</span>
+    <span class="header-section">Workspace</span>
+  </div>
+  <div id="connBar" class="connection" role="status">
+    <span class="dot" id="connDot" aria-hidden="true"></span>
+    <span id="connText">Not connected</span>
+  </div>
 </header>
-<div id="chips"></div>
-<details id="history" class="hist">
-  <summary>Command history</summary>
-  <div id="historylist"></div>
-</details>
-<main id="log"></main>
-<form id="composer">
-  <textarea id="input" rows="1" placeholder="Message your Mac" enterkeyhint="send" autocomplete="off"></textarea>
-  <button id="mic" type="button" aria-label="Voice input"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 9v3"/></svg></button>
-  <button id="send" type="submit" aria-label="Send"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button>
-</form>
+<div class="workspace">
+  <aside class="sidebar" aria-label="Session sidebar">
+    <span class="eyebrow sidebar-label">SESSION</span>
+    <button id="newchat" type="button" class="new-chat"><span aria-hidden="true">+</span> New session</button>
+    <details id="history" class="history">
+      <summary>Recent commands</summary>
+      <p id="historyEmpty">Completed tasks appear here.</p>
+      <div id="historylist"></div>
+    </details>
+    <div class="sidebar-footer">
+      <span class="eyebrow">LOCAL WORKSPACE</span>
+      <p>Desktop access stays on this Mac. Supported changes need your approval.</p>
+    </div>
+  </aside>
+  <main class="conversation" aria-label="Task workspace">
+    <div class="conversation-scroll">
+      <section id="welcome" class="welcome" aria-labelledby="workspaceTitle">
+        <span class="eyebrow workspace-index">01 / CONTROL DESK</span>
+        <h2 id="workspaceTitle">Tell your Mac<br>what to do.</h2>
+        <p>Give it a task, follow each step, and review changes before they happen.</p>
+        <h3 class="eyebrow">START WITH A TASK</h3>
+        <div id="chips"></div>
+      </section>
+      <div id="log" role="log" aria-label="Conversation" aria-live="off"></div>
+    </div>
+    <div class="composer-area">
+      <form id="composer">
+        <label class="visually-hidden" for="input">Message your Mac</label>
+        <textarea id="input" rows="1" maxlength="4000" placeholder="Describe a task for your Mac…" enterkeyhint="send" autocomplete="off"></textarea>
+        <button id="mic" type="button" class="icon ghost" aria-label="Dictate a draft" aria-pressed="false" title="Dictate a draft"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 9v3"/></svg></button>
+        <button id="send" class="icon" type="submit" aria-label="Send task"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button>
+      </form>
+      <div class="composer-note"><span>Enter to send · Shift + Enter for a new line</span><button id="stop" type="button" class="ghost hidden">Stop receiving</button></div>
+      <p id="voiceFeedback" class="voice-feedback hidden" role="status"></p>
+    </div>
+  </main>
+  <aside class="inspector" aria-labelledby="inspectTitle">
+    <div class="panel-head"><span class="eyebrow">MONITOR</span><h2 id="inspectTitle">Run activity</h2></div>
+    <div class="run-state" role="status"><span class="dot" id="dot" aria-hidden="true"></span><span id="status">Idle</span></div>
+    <ol id="timeline" class="timeline" aria-label="Latest run events"></ol>
+    <p id="timelineEmpty" class="subtle">Task progress and approval requests show up here as the agent works.</p>
+    <div class="model-panel"><span class="eyebrow">LOCAL MODEL</span><strong id="model">Not connected</strong><span id="modelDetail">Connect to check model availability.</span><button id="checkModel" type="button" class="ghost" disabled>Check connection</button></div>
+  </aside>
+</div>
 <div id="modal" class="overlay hidden">
-  <div class="card wide">
+  <div class="card wide" role="dialog" aria-modal="true" aria-labelledby="previewTitle">
+    <h2 id="previewTitle">Workspace file</h2>
     <div id="modalbody"></div>
     <div class="row"><button id="save" type="button">Save / Share</button><button id="close" type="button" class="ghost">Close</button></div>
   </div>
