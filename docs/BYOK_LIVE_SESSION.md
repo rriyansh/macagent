@@ -5,6 +5,19 @@ is not a claim of parity with OpenAI Skydive. The existing desktop and iPhone
 paths are unchanged. Do not remove their dependencies until there is a verified
 replacement. No cloud requests or native input happen in CI.
 
+
+## Platform scope
+
+| Desktop | Automated coverage | What is not yet shipped |
+| --- | --- | --- |
+| macOS, Apple Silicon (arm64) | Dedicated hosted menu-shell build and Swift tests. | Real capture, Accessibility input, and Keychain consent on a physical Mac. |
+| macOS, Intel (x86_64) | Separate Intel-hosted menu-shell build and Swift tests. | Same physical-device verification; no Intel-only product restriction. |
+| Windows | Shared Python session, provider mocks, and offline fixture demo. | Native window capture, accessibility actions, shell, hotkeys, and credential storage. |
+| Linux | Shared Python session, provider mocks, and offline fixture demo. | Native window capture, desktop actions, shell, hotkeys, and credential storage. |
+
+The test matrix is not an installer, feature-parity or physical-device claim.
+Unsupported platforms must stay offline rather than fall back to full-screen capture.
+
 ## Run the offline demo
 
 ```sh
