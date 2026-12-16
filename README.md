@@ -71,6 +71,29 @@ OPENSKYDIVE_PROVIDER=fake: OPENSKYDIVE_DECIDER=none .venv-skydive/bin/openskydiv
 
 With no Skydive flag, launchers continue to use the existing desktop and phone paths. See the [operational guide](docs/OPERATIONS.md) for setup and troubleshooting.
 
+### Optional local terminal dictation
+
+On macOS, install trusted builds of [FFmpeg](https://ffmpeg.org/) (with
+AVFoundation) and [whisper.cpp](https://github.com/ggml-org/whisper.cpp)
+so `ffmpeg` and `whisper-cli` are on your PATH. Download a multilingual
+model separately from the [whisper.cpp model guide](https://github.com/ggml-org/whisper.cpp/tree/master/models);
+a base or tiny model is a practical starting point on Intel. Once the
+binaries and model are present, this command needs no network:
+
+```sh
+python3 -m app.terminal_voice --listen --model "$HOME/Models/ggml-base.bin"
+```
+
+Allow **Terminal → Microphone** in macOS Privacy & Security if prompted.
+Each explicit command records at most eight seconds by default
+(`--seconds 2–15`), processes it locally on CPU, prints the transcript,
+and removes its temporary audio/text files on exit or Ctrl+C. Nothing
+is sent to the agent, a model API, or a remote service. This command
+does not enable live control, read the screen, or run the transcript as
+a command. Terminal output may remain in scrollback. For Hindi try
+`--language hi`; automatic detection is the default. Native microphone
+and model inference are not exercised by the offline CI fixtures.
+
 ### Check Ollama discovery
 
 The launcher caps each Ollama tag request at two seconds. To run the same bounded check manually:
