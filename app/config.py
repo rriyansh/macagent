@@ -77,6 +77,13 @@ class Settings:
     agent_max_tool_calls: int = 30
     agent_max_tokens: int = 50_000
     agent_max_wall_seconds: int = 300
+    skydive_live_capture: bool = False
+    skydive_preview: bool = False
+    skydive_voice: bool = False
+    skydive_input: bool = False
+    skydive_takeover: bool = False
+    skydive_overlay: bool = False
+    skydive_usage_meter: bool = False
 
     @property
     def downloads(self) -> Path:
@@ -136,6 +143,13 @@ def load() -> Settings:
         agent_max_wall_seconds=max(1, min(300, _integer_env("AGENT_MAX_WALL_SECONDS", "300"))),
         ollama_warm_reasoning=_env("OLLAMA_WARM_REASONING", "false").lower() in {"1", "true", "yes"},
         ollama_warmup=_env("OLLAMA_WARMUP", "true").lower() in {"1", "true", "yes"},
+        skydive_live_capture=_env("SKYDIVE_LIVE_CAPTURE", "off").lower() in {"1", "true", "yes", "on"},
+        skydive_preview=_env("SKYDIVE_PREVIEW", "off").lower() in {"1", "true", "yes", "on"},
+        skydive_voice=_env("SKYDIVE_VOICE", "off").lower() in {"1", "true", "yes", "on"},
+        skydive_input=_env("SKYDIVE_INPUT", "off").lower() in {"1", "true", "yes", "on"},
+        skydive_takeover=_env("SKYDIVE_TAKEOVER", "off").lower() in {"1", "true", "yes", "on"},
+        skydive_overlay=_env("SKYDIVE_OVERLAY", "off").lower() in {"1", "true", "yes", "on"},
+        skydive_usage_meter=_env("SKYDIVE_USAGE_METER", "off").lower() in {"1", "true", "yes", "on"},
     )
 
 
