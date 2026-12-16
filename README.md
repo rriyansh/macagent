@@ -71,6 +71,16 @@ OPENSKYDIVE_PROVIDER=fake: OPENSKYDIVE_DECIDER=none .venv-skydive/bin/openskydiv
 
 With no Skydive flag, launchers continue to use the existing desktop and phone paths. See the [operational guide](docs/OPERATIONS.md) for setup and troubleshooting.
 
+### Check Ollama discovery
+
+The launcher caps each Ollama tag request at two seconds. To run the same bounded check manually:
+
+```sh
+curl --connect-timeout 1 --max-time 2 -fsS http://127.0.0.1:11434/api/tags
+```
+
+Use the configured local endpoint if it differs. A timeout means the endpoint did not answer within two seconds; it does not prove a model is missing. Check that Ollama is running before retrying.
+
 ### Desktop control desk
 
 Try the [practice desk](http://127.0.0.1:8765/practice/) after starting the desktop service. It demonstrates the guide, review, and stop flow with a sample page: no token, model, or macOS permissions required.
