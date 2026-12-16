@@ -4,11 +4,13 @@ from __future__ import annotations
 import asyncio
 import os
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import Enum
 from typing import Callable, Awaitable
 
-from ..native.backend import NativeError
+
+async def _noop() -> None:
+    """Default cancel callback: cancelling needs no follow-up action."""
 
 
 def enabled() -> bool:
@@ -53,31 +55,46 @@ class ConfirmationCountdown:
             if self._state.active:
                 return False
             if action not in DANGEROUS_ACTIONS:
-                # Not a dangerous action, proceed without countdown
-                await on_confirm()
-                return True
+                proceed = True
+            else:
+                proceed = False
+                self._state = CountdownState(
+                    active=True,
+                    action=action,
+                    started_at=time.monotonic(),
+                    on_confirm=on_confirm,
+                    on_cancel=on_cancel,
+                )
+                self._state.task = asyncio.create_task(self._countdown(on_confirm))
+        if proceed:
+            # Not a dangerous action, proceed without countdown. The
+            # callback runs outside the lock so it may re-enter safely.
+            await on_confirm()
+            return True
+        return False  # Waiting for countdown or cancellation
 
-            self._state = CountdownState(
-                active=True,
-                action=action,
-                started_at=time.monotonic(),
-                on_confirm=on_confirm,
-                on_cancel=on_cancel,
-            )
+    async def _countdown(self, on_confirm: Callable[[], Awaitable[None]]) -> None:
+        try:
+            await asyncio.sleep(self.duration)
+        except asyncio.CancelledError:
+            return
+        async with self._lock:
+            if not self._state.active or self._state.cancelled:
+                return
+            self._state.confirmed = True
+            self._state.active = False
+        await on_confirm()
 
-            async def countdown():
-                try:
-                    await asyncio.sleep(self.duration)
-                    async with self._lock:
-                        if self._state.active and not self._state.cancelled:
-                            self._state.confirmed = True
-                            self._state.active = False
-                            await on_confirm()
-                except asyncio.CancelledError:
-                    pass
-
-            self._state.task = asyncio.create_task(countdown())
-            return False  # Waiting for countdown or cancellation
+    async def wait(self) -> bool:
+        """Wait for the countdown to resolve; True only if it confirmed."""
+        task = self._state.task
+        if task is not None:
+            try:
+                await asyncio.shield(task)
+            except asyncio.CancelledError:
+                if not task.cancelled():
+                    raise
+        return self._state.confirmed
 
     async def cancel(self) -> bool:
         """Cancel the active countdown. Returns True if was active."""
@@ -87,15 +104,16 @@ class ConfirmationCountdown:
             self._state.cancelled = True
             self._state.active = False
             on_cancel = self._state.on_cancel
-            if self._state.task:
-                self._state.task.cancel()
-                try:
-                    await self._state.task
-                except asyncio.CancelledError:
-                    pass
-            if on_cancel:
-                await on_cancel()
-            return True
+            task = self._state.task
+        if task:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+        if on_cancel:
+            await on_cancel()
+        return True
 
     async def confirm_now(self) -> bool:
         """Immediately confirm (skip remaining countdown). Returns True if was active."""
@@ -105,15 +123,16 @@ class ConfirmationCountdown:
             self._state.confirmed = True
             self._state.active = False
             on_confirm = self._state.on_confirm
-            if self._state.task:
-                self._state.task.cancel()
-                try:
-                    await self._state.task
-                except asyncio.CancelledError:
-                    pass
-            if on_confirm:
-                await on_confirm()
-            return True
+            task = self._state.task
+        if task:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+        if on_confirm:
+            await on_confirm()
+        return True
 
     def is_active(self) -> bool:
         return self._state.active
@@ -163,17 +182,12 @@ async def run_with_countdown(session_id: str, action: str,
         return True
 
     countdown = await CountdownRegistry.get(session_id)
-    result = await countdown.start(action, on_confirm, on_cancel or (lambda: None))
+    result = await countdown.start(action, on_confirm, on_cancel or _noop)
     
     if result:
         return True  # Non-dangerous or already confirmed
     
-    # Wait for countdown to complete (either confirm or cancel)
-    while countdown.is_active():
-        await asyncio.sleep(0.05)
-    
-    state = countdown.get_state()
-    return state.confirmed
+    return await countdown.wait()
 
 
 if __name__ == "__main__":

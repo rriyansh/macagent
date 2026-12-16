@@ -174,6 +174,39 @@ class RunWithCountdownTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result)
         self.assertTrue(executed)
 
+    async def test_cancel_with_default_on_cancel(self):
+        # Regression: the default on_cancel was a sync lambda that
+        # cancel() awaited, raising TypeError on every such cancel.
+        countdown = await CountdownRegistry.get("session-1")
+        countdown.duration = 30.0
+        executed = []
+
+        async def action():
+            executed.append(True)
+
+        run = asyncio.create_task(
+            run_with_countdown("session-1", "delete", action))
+        await asyncio.sleep(0.05)
+        self.assertTrue(await countdown.cancel())
+        self.assertFalse(await asyncio.wait_for(run, 2.0))
+        self.assertEqual(executed, [])
+
+    async def test_confirm_callback_may_reenter(self):
+        # Regression: callbacks were awaited under the countdown lock,
+        # so a callback touching the countdown deadlocked.
+        countdown = ConfirmationCountdown(30.0)
+        seen = []
+
+        async def on_confirm():
+            seen.append(await countdown.cancel())
+
+        async def on_cancel():
+            seen.append("cancelled")
+
+        await countdown.start("delete", on_confirm, on_cancel)
+        self.assertTrue(await asyncio.wait_for(countdown.confirm_now(), 2.0))
+        self.assertEqual(seen, [False])
+
     async def test_disabled_executes_immediately(self):
         with patch.dict("os.environ", {"SKYDIVE_CONFIRM_COUNTDOWN": "off"}):
             executed = []
