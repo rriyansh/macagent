@@ -1,7 +1,7 @@
 name: Verify Mac Agent source
 on:
   push:
-    branches: [main]
+    branches: [main, feat/phase3-local-preview]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -104,3 +104,18 @@ jobs:
         run: |
           echo 'Native live checks: unverified on Linux runner — see docs/verify-on-mac.md'
           python -m pytest tests/engine/test_skydive_live.py tests/engine/test_native_client_bridge.py -q
+
+  preview-mock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Verify preview permissions and stream contract without native capture
+        run: |
+          echo 'Native preview: UNVERIFIED on real Mac'
+          python -m unittest discover -s tests/engine -p 'test_*pre*.py' -v
