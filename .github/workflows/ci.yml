@@ -17,7 +17,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Verify desktop and phone UI
-        run: node --test tests/test_desktop_ui.cjs tests/test_phone_ui.cjs
+        run: node --test tests/test_desktop_ui.cjs tests/test_phone_ui.cjs tests/test_practice_ui.cjs
       - name: Check launcher and setup syntax
         run: bash -n setup.sh && bash -n run.sh
       - name: Compile Python sources without running them

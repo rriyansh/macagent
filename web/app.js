@@ -1,10 +1,18 @@
 (() => {
   const $ = (s) => document.querySelector(s);
-  const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36));
+  const uid = () => {
+    if (crypto.randomUUID) return crypto.randomUUID();
+    const b = new Uint8Array(16);
+    crypto.getRandomValues(b);
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+    return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+  };
   const S = {
     token: localStorage.getItem('token') || '',
     sid: localStorage.getItem('sid') || uid(),
-    history: [], pending: 0, active: null, connected: false, checking: false, resetting: false,
+    history: [], pending: 0, active: null, reviewRun: null, connected: false, checking: false, resetting: false,
   };
   localStorage.setItem('sid', S.sid);
 
@@ -29,8 +37,9 @@
     $('#send').disabled = !S.connected || Boolean(S.active) || S.resetting || S.pending > 0;
     $('#newchat').disabled = !S.connected || Boolean(S.active) || S.resetting || S.pending > 0;
     $('#checkModel').disabled = !S.connected || Boolean(S.active) || S.checking;
-    $('#stop').classList.toggle('hidden', !S.active);
-    $('#stop').disabled = Boolean(S.active?.controller.signal.aborted);
+    const stoppable = S.active || S.reviewRun;
+    $('#stop').classList.toggle('hidden', !stoppable);
+    $('#stop').disabled = !S.connected || !stoppable?.accepted || stoppable.stopping || stoppable.terminal && !S.reviewRun;
   }
   function setConnection(connected, text) {
     S.connected = connected;
@@ -56,12 +65,12 @@
     scroll();
     return b;
   }
-  function putDraft(text, { append = false } = {}) {
+  function putDraft(text, { append = false, focus = true } = {}) {
     const current = input.value || '';
     if (append && current.trim()) text = current.trimEnd() + '\n' + text;
     input.value = text.slice(0, 4000);
     resize();
-    input.focus();
+    if (focus) input.focus();
   }
   function renderHistory() {
     const list = $('#historylist');
@@ -160,7 +169,7 @@
     }
   }
 
-  function confirmCard(parent, ev) {
+  function confirmCard(parent, ev, run) {
     const card = el('div', 'confirm');
     card.append(el('h3', '', 'Review before running'), el('p', '', ev.text));
     if (Object.keys(ev.args || {}).length) card.append(el('pre', '', JSON.stringify(ev.args, null, 2)));
@@ -171,9 +180,25 @@
     const no = el('button', 'ghost', 'Deny');
     yes.type = no.type = 'button';
     S.pending++;
+    S.reviewRun = run;
+    let settled = false;
+    const settle = () => {
+      if (settled) return;
+      settled = true;
+      row.remove();
+      S.pending--;
+      run.revokeReviews.delete(revoke);
+      if (!S.pending) S.reviewRun = null;
+      updateControls();
+    };
+    const revoke = () => {
+      if (!yes.disabled) feedback.textContent = 'Unapproved request cancelled.';
+      settle();
+    };
+    run.revokeReviews.add(revoke);
     updateControls();
     const done = async (approve) => {
-      if (yes.disabled) return;
+      if (yes.disabled || settled || run.stopping) return;
       yes.disabled = no.disabled = true;
       feedback.textContent = approve ? 'Sending approval…' : 'Sending denial…';
       try {
@@ -181,11 +206,9 @@
         const data = await r.json();
         if (typeof data.message !== 'string') throw new Error('Invalid confirmation response');
         feedback.textContent = data.message;
-        row.remove();
-        S.pending--;
+        settle();
         addEvent('Review response received');
-        updateControls();
-        if (!S.active) setStatus(S.pending ? 'Needs your approval' : 'Review finished', S.pending ? '' : 'ok');
+        if (!S.active && !run.stopping) setStatus(S.pending ? 'Needs your approval' : 'Review finished', S.pending ? '' : 'ok');
       } catch (e) {
         feedback.textContent = 'Review result not received. It may already have been handled; check your Mac before trying again.';
         yes.disabled = no.disabled = false;
@@ -223,7 +246,8 @@
   async function send(text) {
     text = text.trim();
     if (!text || S.active || !S.connected || S.resetting || S.pending > 0) return;
-    const run = { controller: new AbortController(), terminal: false, failed: false };
+    const run = { id: uid(), session: S.sid, accepted: false, terminal: false, failed: false,
+      stopping: false, stopped: false, revokeReviews: new Set() };
     S.active = run;
     updateControls();
     clearTimeline();
@@ -237,10 +261,16 @@
     let raw = '';
     let current = null;
     const handle = (ev) => {
-      if (run.controller.signal.aborted) return;
       switch (ev.type) {
+        case 'task_accepted':
+          run.accepted = ev.task_id === run.id;
+          updateControls();
+          break;
+        case 'task_stopped':
+          if (ev.task_id === run.id) finishStop(run);
+          break;
         case 'run_started': addEvent('Task started'); break;
-        case 'status': setStatus(ev.text || 'Working'); break;
+        case 'status': if (!run.stopping) setStatus(ev.text || 'Working'); break;
         case 'model_turn': addEvent('Model turn ' + ev.turn); break;
         case 'tool': {
           const detail = el('details', 'step');
@@ -266,7 +296,7 @@
           break;
         case 'token': raw += ev.text || ''; body.innerHTML = fmt(raw); break;
         case 'confirm':
-          confirmCard(answer, ev);
+          confirmCard(answer, ev, run);
           addEvent('Action needs your approval');
           setStatus('Needs your approval');
           break;
@@ -296,10 +326,10 @@
       scroll();
     };
     try {
-      const r = await api('/api/chat', { method: 'POST', signal: run.controller.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: text, session_id: S.sid }) });
+      const r = await api('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: text, session_id: run.session, task_id: run.id }) });
       if (!r.body) throw new Error('Stream unavailable');
       await receiveEvents(r.body, handle);
-      if (run.controller.signal.aborted) throw new Error('stopped');
+      if (run.stopped) return;
       if (!run.terminal) throw new Error('The stream ended before the task reported a result.');
       if (!run.failed && !S.pending) {
         addHistory(text);
@@ -312,17 +342,10 @@
         setStatus('Needs your approval');
       }
     } catch (error) {
-      if (run.controller.signal.aborted) {
-        const message = 'Stopped receiving updates. An action already started may still finish.';
-        answer.append(el('p', 'subtle', message));
-        setStatus('Updates stopped');
-        addEvent(message);
-      } else {
-        answer.classList.add('err');
-        body.textContent = 'Task interrupted: ' + error.message;
-        setStatus('Task interrupted', 'bad');
-        addEvent('No completed result received', 'error');
-      }
+      answer.classList.add('err');
+      body.textContent = 'Task interrupted: ' + error.message;
+      setStatus('Task interrupted', 'bad');
+      addEvent('No completed result received', 'error');
     } finally {
       S.active = null;
       updateControls();
@@ -359,10 +382,39 @@
     resize();
     void send(text);
   });
-  $('#stop').onclick = () => {
-    if (!S.active || S.active.controller.signal.aborted) return;
-    S.active.controller.abort();
+  function finishStop(run) {
+    if (run.stopped) return;
+    run.stopped = run.terminal = true;
+    for (const revoke of run.revokeReviews) revoke();
+    setStatus('Task stopped');
+    addEvent('No new work will start. Already-dispatched actions may still finish.');
     updateControls();
+  }
+  $('#stop').onclick = async () => {
+    const run = S.active || S.reviewRun;
+    if (!run || $('#stop').disabled) return;
+    run.stopping = true;
+    setStatus('Requesting stop');
+    updateControls();
+    try {
+      const r = await api('/api/chat/stop', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session_id: run.session, task_id: run.id }) });
+      const { status } = await r.json();
+      if (status === 'stopped') finishStop(run);
+      else if (status === 'stop_requested') {
+        for (const revoke of run.revokeReviews) revoke();
+        if (!run.stopped) setStatus('Stopping at the next safe boundary');
+      } else {
+        throw new Error('Invalid stop response');
+      }
+    } catch (error) {
+      run.stopping = false;
+      if (!run.stopped && (!run.terminal || S.reviewRun === run)) {
+        setStatus('Stop not confirmed; try again', 'bad');
+        addEvent('The server did not confirm the stop request.', 'error');
+      }
+    } finally {
+      updateControls();
+    }
   };
   $('#checkModel').onclick = () => connect();
 
@@ -372,47 +424,154 @@
     const feedback = $('#voiceFeedback');
     if (!Speech || typeof Speech.available !== 'function' || !('processLocally' in Speech.prototype)) {
       mic.style.display = 'none';
-      return;
+      return () => {};
     }
-    let recognition;
+
+    let active = null;
+    let ticket = 0;
+    $('#voiceControls').classList.remove('hidden');
     const say = (message) => {
       feedback.textContent = message;
       feedback.classList.toggle('hidden', !message);
     };
-    const notListening = () => {
-      recognition = null;
+    function finish(rec, message, abort = false) {
+      if (!rec || rec !== active) return;
+      active = null;
+      clearTimeout(rec.deadline);
       mic.classList.remove('listening');
       mic.setAttribute('aria-pressed', 'false');
-    };
+      say(message);
+      if (abort) {
+        try { rec.device.abort(); } catch (_) { /* Device already stopped. */ }
+      }
+    }
+    function cancelVoice() {
+      ticket++;
+      mic.disabled = false;
+      finish(active, 'Mic off. Finalized text stays in your draft.', true);
+    }
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) cancelVoice();
+    });
     mic.onclick = async () => {
-      if (recognition) { recognition.stop(); return; }
+      if (active) { cancelVoice(); return; }
+      if (mic.disabled || document.hidden) return;
+      const attempt = ++ticket;
       mic.disabled = true;
       try {
-        const lang = navigator.language || 'en-US';
-        if (await Speech.available({ langs: [lang], processLocally: true }) !== 'available') {
-          say('On-device dictation needs an installed browser language pack.');
+        const lang = $('#voiceLanguage').value || navigator.language || 'en-US';
+        const available = await Speech.available({ langs: [lang], processLocally: true });
+        if (attempt !== ticket) return;
+        if (available !== 'available') {
+          say('Install the selected on-device browser language pack first.');
           return;
         }
-        recognition = new Speech();
-        recognition.lang = lang;
-        recognition.processLocally = true;
-        recognition.onresult = (event) => {
-          putDraft(event.results[0][0].transcript, { append: true });
-          say('Review the draft, then send when ready.');
+        const device = new Speech();
+        const rec = { device, deadline: null, nextFinal: 0 };
+        active = rec;
+        device.lang = lang;
+        device.processLocally = true;
+        device.continuous = true;
+        device.interimResults = true;
+        // Ignore all callbacks from a stopped/replaced session.
+        device.onresult = (event) => {
+          if (active !== rec) return;
+          for (let i = Math.max(rec.nextFinal, event.resultIndex); i < event.results.length; i++) {
+            const result = event.results[i];
+            const transcript = result[0]?.transcript?.trim();
+            if (!result.isFinal) {
+              if (transcript) say('Hearing: ' + transcript.slice(0, 180));
+              break;
+            }
+            rec.nextFinal = i + 1;
+            if (transcript) putDraft(transcript, { append: true, focus: false });
+            say('Listening on this device. Review the draft before sending.');
+          }
         };
-        recognition.onerror = () => { notListening(); say('On-device dictation could not complete.'); };
-        recognition.onend = notListening;
-        recognition.start();
+        device.onerror = () => finish(rec, 'On-device dictation stopped. Check mic permissions and the language pack.', true);
+        device.onend = () => finish(rec, 'Mic off. Review the draft before sending.');
+        device.start();
+        if (active !== rec) return;
+        rec.deadline = setTimeout(() => finish(rec, 'Mic off after 60 seconds. Review the draft before sending.', true), 60000);
         mic.classList.add('listening');
         mic.setAttribute('aria-pressed', 'true');
-        say('Listening on this device…');
-      } catch (error) {
-        notListening();
+        say('Listening on this device for up to 60 seconds…');
+      } catch (_) {
+        if (attempt !== ticket) return;
+        finish(active, 'On-device dictation is unavailable here.', true);
         say('On-device dictation is unavailable here.');
       } finally {
-        mic.disabled = false;
+        if (attempt === ticket) mic.disabled = false;
       }
     };
+    return cancelVoice;
+  }
+
+  function initScreenPreview() {
+    const button = $('#screenShare');
+    const status = $('#screenStatus');
+    const video = $('#screenVideo');
+    const media = navigator.mediaDevices;
+    if (typeof media?.getDisplayMedia !== 'function') {
+      status.textContent = 'Screen preview needs a browser that supports screen sharing.';
+      return () => {};
+    }
+    let stream = null;
+    let picking = false;
+    let attempt = 0;
+    let deadline;
+    const stop = (message = 'Screen preview is off.') => {
+      attempt++;
+      picking = false;
+      clearTimeout(deadline);
+      const oldStream = stream;
+      stream = null;
+      video.srcObject = null;
+      video.classList.add('hidden');
+      oldStream?.getTracks().forEach(track => track.stop());
+      button.disabled = false;
+      button.textContent = 'Choose screen source';
+      status.textContent = message;
+    };
+    button.disabled = false;
+    button.onclick = async () => {
+      if (stream) { stop(); return; }
+      if (picking) return;
+      const request = ++attempt;
+      picking = true;
+      button.disabled = true;
+      status.textContent = 'Choose a source in the browser picker.';
+      try {
+        const picked = await media.getDisplayMedia({ video: true, audio: false });
+        if (request !== attempt) {
+          picked.getTracks().forEach(track => track.stop());
+          return;
+        }
+        const track = picked.getVideoTracks()[0];
+        if (!track || track.readyState !== 'live' || picked.getAudioTracks().length) {
+          picked.getTracks().forEach(item => item.stop());
+          stop('No supported video-only source was shared.');
+          return;
+        }
+        stream = picked;
+        track.addEventListener('ended', () => {
+          if (stream === picked) stop('Screen sharing ended.');
+        }, { once: true });
+        video.srcObject = picked;
+        video.classList.remove('hidden');
+        button.textContent = 'Stop screen preview';
+        status.textContent = 'Live preview · only in this tab · stops after 5 minutes.';
+        deadline = setTimeout(() => stop('Screen preview closed after 5 minutes.'), 300000);
+      } catch (_) {
+        if (request === attempt) stop('No screen shared. Check permissions or choose a source again.');
+      } finally {
+        if (request === attempt) {
+          picking = false;
+          button.disabled = false;
+        }
+      }
+    };
+    return stop;
   }
 
   $('#loginform').addEventListener('submit', (e) => {
@@ -439,6 +598,8 @@
     updateControls();
     try {
       await api('/api/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session_id: S.sid }) });
+      cancelVoice();
+      closeScreenPreview();
       S.sid = uid();
       localStorage.setItem('sid', S.sid);
       log.replaceChildren();
@@ -454,7 +615,12 @@
     }
   };
 
-  initVoice();
+  const cancelVoice = initVoice();
+  const closeScreenPreview = initScreenPreview();
+  window.addEventListener?.('pagehide', () => {
+    cancelVoice();
+    closeScreenPreview();
+  });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
   try {
     const saved = JSON.parse(localStorage.getItem('history') || '[]');

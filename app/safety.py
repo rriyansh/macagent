@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Awaitable, Callable
 
 from .config import ROOT, settings
+from .run_control import CURRENT_DESKTOP_RUN, DesktopRun
 
 PENDING_TTL = 600
 _SYSTEM_DENY = (
@@ -139,26 +140,38 @@ class Pending:
     action: Callable[[], str | Awaitable[str]]
     created: float
     asynchronous: bool = False
+    desktop_run: DesktopRun | None = None
 
 
 PENDING: dict[str, Pending] = {}
 
 
 def queue_confirmation(description: str, action: Callable[[], str | Awaitable[str]], *, asynchronous: bool = False) -> str:
+    desktop_run = CURRENT_DESKTOP_RUN.get()
+    if desktop_run is not None and desktop_run.stop.is_set():
+        raise ToolError("Task stopped; no approval was created.")
     now = time.time()
-    for k in [k for k, v in PENDING.items() if now - v.created > PENDING_TTL]:
-        del PENDING[k]
+    for k in [k for k, v in PENDING.copy().items() if now - v.created > PENDING_TTL]:
+        PENDING.pop(k, None)
     if len(PENDING) >= 128:
         raise ToolError("Too many pending approvals; review them before trying again")
     pid = secrets.token_hex(16)
-    PENDING[pid] = Pending(pid, description, action, now, asynchronous)
+    PENDING[pid] = Pending(pid, description, action, now, asynchronous, desktop_run)
     return f"CONFIRMATION_REQUIRED:{pid}:{description}"
+
+
+def invalidate_run_reviews(run: DesktopRun) -> None:
+    for pid, item in PENDING.copy().items():
+        if item.desktop_run is run:
+            PENDING.pop(pid, None)
 
 
 async def resolve_confirmation(pid: str, approve: bool) -> str:
     item = PENDING.pop(pid, None)
     if item is None or time.time() - item.created > PENDING_TTL:
         return "This request expired or was already handled."
+    if item.desktop_run is not None and item.desktop_run.stop.is_set():
+        return "Task stopped; this request cannot run."
     if not approve:
         return f"Cancelled: {item.description}"
     try:

@@ -107,3 +107,12 @@ code{font-size:.9em}
   .composer-area{position:sticky;bottom:0;z-index:2}
 }
 @media(max-width:350px){#chips{grid-template-columns:minmax(0,1fr)}.connection{padding-inline:6px}.topbar{padding-inline:9px}.brand{gap:6px}}
+
+/* The preview never expands beyond the inspector's available width. */
+.live-panel { border-top: 1px solid currentColor; padding-block: 1rem; min-width: 0; }
+.live-panel h2 { font-size: 1rem; margin: 0 0 .55rem; }
+.live-panel p, .live-panel label, .live-panel select { font-size: .82rem; }
+.live-panel select { display: block; max-width: 100%; margin-top: .35rem; }
+#screenVideo { display: block; width: 100%; max-height: 15rem; margin-top: .6rem; object-fit: contain; border-radius: .55rem; background: #0a0a0a; }
+#screenVideo.hidden { display: none; }
+#voiceLanguage { padding: .35em; }

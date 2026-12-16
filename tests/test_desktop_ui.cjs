@@ -45,16 +45,22 @@ function startDesktop(options = {}) {
     };
   }
   const elements = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(([, id]) => ['#' + id, element()]));
+  const lifecycle = {};
+  const doc = { querySelector: s => elements.get(s) ?? null, createElement: element,
+    hidden: false, addEventListener: (name, cb) => { lifecycle[name] = cb; } };
   runInNewContext(script, {
-    document: { querySelector: s => elements.get(s) ?? null, createElement: element },
+    document: doc,
     localStorage: { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) },
     crypto: { randomUUID: () => 'fixture-session' },
-    navigator: { language: 'en-IN' }, window: options.window || {}, TextDecoder, AbortController,
+    navigator: { language: 'en-IN', mediaDevices: options.media },
+    window: { addEventListener: (name, cb) => { lifecycle[name] = cb; }, ...options.window },
+    TextDecoder, AbortController, setTimeout, clearTimeout,
     fetch: async (path, opts) => {
       requests.push([path, opts]);
       if (path === '/api/ping') return { ok: true, json: async () => ({ ok: true, model: 'fixture', model_ready: true }) };
       if (path === '/api/confirm') return { ok: true, json: async () => ({ message: 'Fixture review receipt' }) };
       if (path === '/api/reset') return { ok: true };
+      if (path === '/api/chat/stop') return options.stop?.(opts) ?? { ok: true, json: async () => ({ status: 'stopped' }) };
       if (path === '/api/chat') return options.chat?.(opts) ?? fixture([event({ type: 'final', text: 'Fixture answer' })]);
       throw new Error('Unexpected path: ' + path);
     },
@@ -64,7 +70,7 @@ function startDesktop(options = {}) {
   const composer = get('composer');
   composer.requestSubmit = () => composer.submit({ preventDefault() {} });
   return {
-    get, requests, input, submit: () => composer.requestSubmit(),
+    get, requests, input, lifecycle, doc, submit: () => composer.requestSubmit(),
     press(key, options = {}) {
       const e = { key, ...options, preventDefault() { this.prevented = true; } };
       input.keydown(e);
@@ -163,22 +169,58 @@ test('a proposal waits for a separate review and sends exactly one decision', as
   assert.equal(ui.get('newchat').disabled, false);
 });
 
-test('stopping disconnects the response and never claims an action was undone', async () => {
-  const ui = startDesktop({ connected: true, chat: ({ signal }) => ({
-    ok: true,
-    body: { getReader: () => ({ read: () => new Promise((resolve, reject) => {
-      signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
-    }) }) },
-  }) });
+test('stopping waits for the matching task receipt and preserves the next draft', async () => {
+  let resolveStream;
+  let active;
+  const ui = startDesktop({ connected: true,
+    chat: ({ body }) => {
+      active = JSON.parse(body);
+      let first = true;
+      return { ok: true, body: { getReader: () => ({ read: () => {
+        if (first) {
+          first = false;
+          return Promise.resolve({ value: encode(event({ type: 'task_accepted', task_id: active.task_id })), done: false });
+        }
+        if (resolveStream) return Promise.resolve({ done: true });
+        return new Promise(resolve => { resolveStream = resolve; });
+      } }) } };
+    },
+    stop: ({ body }) => {
+      assert.deepEqual(JSON.parse(body), { session_id: active.session_id, task_id: active.task_id });
+      return { ok: true, json: async () => ({ status: 'stop_requested' }) };
+    },
+  });
   await flush();
   ui.input.value = 'Fixture task';
   ui.submit();
   await flush();
-  ui.get('stop').onclick();
+  ui.input.value = 'Next draft';
+  await ui.get('stop').onclick();
+  assert.equal(ui.get('status').textContent, 'Stopping at the next safe boundary');
+  assert.equal(ui.get('send').disabled, true);
+  resolveStream({ value: encode(event({ type: 'task_stopped', task_id: active.task_id })), done: false });
   await flush();
-  assert.equal(ui.get('status').textContent, 'Updates stopped');
-  assert.match(ui.get('timeline').children[0].textContent, /action already started may still finish/);
+  assert.equal(ui.get('status').textContent, 'Task stopped');
+  assert.match(ui.get('timeline').children[0].textContent, /Already-dispatched actions may still finish/);
+  assert.equal(ui.input.value, 'Next draft');
   assert.equal(ui.get('send').disabled, false);
+});
+
+test('stop stays available for a finished stream with unapproved proposals', async () => {
+  const ui = startDesktop({ connected: true, chat: ({ body }) => fixture([
+    event({ type: 'task_accepted', task_id: JSON.parse(body).task_id }),
+    event({ type: 'confirm', id: 'one-time', text: 'Write fixture.txt' }),
+    event({ type: 'final', text: 'Review needed' }),
+  ]) });
+  await flush();
+  ui.input.value = 'Review task';
+  ui.submit();
+  await flush();
+  assert.equal(ui.get('stop').disabled, false);
+  await ui.get('stop').onclick();
+  assert.equal(ui.get('status').textContent, 'Task stopped');
+  assert.equal(ui.get('send').disabled, false);
+  assert.equal(ui.requests.filter(r => r[0] === '/api/confirm').length, 0);
 });
 
 test('a stream ending without a terminal result does not enter recent commands', async () => {
@@ -208,9 +250,86 @@ test('dictation requests local speech and appends a draft instead of sending', a
   assert.equal(availability.processLocally, true);
   assert.equal(availability.langs[0], 'en-IN');
   assert.equal(instance.processLocally, true);
-  instance.onresult({ results: [[{ transcript: 'Voice draft' }]] });
+  instance.onresult({ resultIndex: 0, results: [Object.assign([{ transcript: 'Voice draft' }], { isFinal: true })] });
   instance.onend();
   assert.equal(ui.input.value, 'Existing task\nVoice draft');
   assert.deepEqual(ui.messages(), []);
   assert.equal(ui.get('mic').attrs['aria-pressed'], 'false');
+});
+
+test('screen preview uses only a local video stream and stops on browser unshare and page exit', async () => {
+  const clicks = [];
+  const track = {
+    readyState: 'live', stops: 0,
+    addEventListener(name, cb) { this[name] = cb; },
+    stop() { this.stops++; },
+  };
+  const stream = { getTracks: () => [track], getVideoTracks: () => [track], getAudioTracks: () => [] };
+  const ui = startDesktop({ media: { getDisplayMedia: async options => { clicks.push(options); return stream; } } });
+  const requestCount = ui.requests.length;
+  const button = ui.get('screenShare');
+  await button.onclick();
+  assert.equal(clicks.length, 1);
+  assert.equal(clicks[0].audio, false);
+  assert.equal(clicks[0].video, true);
+  assert.equal(ui.get('screenVideo').srcObject, stream);
+  track.ended();
+  assert.equal(track.stops, 1);
+  assert.equal(ui.get('screenVideo').srcObject, null);
+  await button.onclick();
+  ui.lifecycle.pagehide();
+  assert.equal(track.stops, 2);
+  assert.equal(ui.get('screenVideo').srcObject, null);
+  assert.equal(ui.requests.length, requestCount);
+});
+
+test('closing while the picker is open disposes late media and dismissal can be retried', async () => {
+  let complete;
+  const ui = startDesktop({ media: { getDisplayMedia: () => new Promise((resolve, reject) => { complete = { resolve, reject }; }) } });
+  const button = ui.get('screenShare');
+  const inFlight = button.onclick();
+  ui.lifecycle.pagehide();
+  let stops = 0;
+  complete.resolve({ getTracks: () => [{ stop: () => stops++ }] });
+  await inFlight;
+  assert.equal(stops, 1);
+  assert.equal(ui.get('screenVideo').srcObject, null);
+  const retry = button.onclick();
+  complete.reject(new Error('denied'));
+  await retry;
+  assert.match(ui.get('screenStatus').textContent, /No screen shared/);
+  assert.equal(button.disabled, false);
+});
+
+test('local dictation shows interim text, appends each final once, never sends and ignores stale callbacks', async () => {
+  let rec;
+  class Speech {
+    get processLocally() { return this.local; }
+    set processLocally(value) { this.local = value; }
+    constructor() { rec = this; }
+    static async available(options) {
+      assert.equal(options.langs[0], 'hi-IN');
+      assert.equal(options.processLocally, true);
+      return 'available';
+    }
+    start() { assert.equal(this.local, true); }
+    abort() { this.aborted = true; }
+  }
+  const ui = startDesktop({ window: { SpeechRecognition: Speech } });
+  ui.get('voiceLanguage').value = 'hi-IN';
+  const mic = ui.get('mic');
+  await mic.onclick();
+  const p = (text, isFinal) => Object.assign([{ transcript: text }], { isFinal });
+  rec.onresult({ resultIndex: 0, results: [p('Sample', false)] });
+  assert.match(ui.get('voiceFeedback').textContent, /Hearing: Sample/);
+  assert.equal(ui.input.value, '');
+  rec.onresult({ resultIndex: 0, results: [p('Read my note', true)] });
+  rec.onresult({ resultIndex: 0, results: [p('Read my note', true), p('Summarize', true)] });
+  assert.equal(ui.input.value, 'Read my note\nSummarize');
+  ui.doc.hidden = true;
+  ui.lifecycle.visibilitychange();
+  assert.equal(rec.aborted, true);
+  rec.onresult({ resultIndex: 2, results: [p('Read my note', true), p('Summarize', true), p('late', true)] });
+  assert.equal(ui.input.value, 'Read my note\nSummarize');
+  assert.deepEqual(ui.messages(), []);
 });

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<link rel="stylesheet" href="../phone/palette.css">
+<link rel="stylesheet" href="practice.css">
+<script defer src="practice.js"></script>
+<title>Mac Agent · Practice canvas</title>
+</head>
+<body>
+<a class="skip" href="#practice">Skip to practice</a>
+<header class="bar">
+  <div class="brand">
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="m4 8 8-4.5L20 8l-8 4.5L4 8ZM4 12l8 4.5 8-4.5M4 16l8 4.5 8-4.5"/></svg>
+    <span>Mac Agent / Practice</span>
+  </div>
+  <span class="badge">Simulation only</span>
+</header>
+<main id="practice">
+  <section class="intro" aria-labelledby="title">
+    <p class="eyebrow">02 / PRACTICE CANVAS</p>
+    <h1 id="title">Try the workflow.<br>Nothing leaves this page.</h1>
+    <p>Pick a sample task, review the proposed change, then decide whether it should run. No model, microphone, Mac access, or network calls.</p>
+  </section>
+  <div class="grid">
+    <section class="panel" aria-labelledby="controlsTitle">
+      <p class="eyebrow">01 / GUIDE &amp; REVIEW</p>
+      <h2 id="controlsTitle">Choose a practice task</h2>
+      <label for="task">Sample task</label>
+      <select id="task">
+        <option value="note">Label a demo note</option>
+        <option value="priority">Mark a demo item as high priority</option>
+        <option value="layout">Make the demo list compact</option>
+      </select>
+      <p id="guide"></p>
+      <div id="proposal" class="proposal" hidden>
+        <h3>Proposed change</h3>
+        <dl><dt>Current</dt><dd id="current"></dd><dt>Proposed</dt><dd id="proposed"></dd></dl>
+      </div>
+      <div class="actions">
+        <button type="button" id="preview">Show preview</button>
+        <button type="button" id="approve" class="primary" hidden>Approve simulation</button>
+        <button type="button" id="deny" hidden>Deny</button>
+        <button type="button" id="stop" hidden>Stop simulation</button>
+        <button type="button" id="reset">Reset mock data</button>
+      </div>
+      <p id="status" class="status" role="status" aria-atomic="true"></p>
+      <noscript><p>Enable JavaScript to run this local simulation.</p></noscript>
+    </section>
+    <section class="panel canvas" aria-labelledby="canvasTitle">
+      <p class="eyebrow">02 / FAKE WORKSPACE</p>
+      <h2 id="canvasTitle">Mock data</h2>
+      <p>These values live in page memory and reset on reload.</p>
+      <dl><dt>Demo note</dt><dd id="note">Untitled</dd><dt>Demo priority</dt><dd id="priority">Normal</dd><dt>Demo list layout</dt><dd id="layout">Comfortable</dd></dl>
+    </section>
+  </div>
+</main>
+</body>
+</html>

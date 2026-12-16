@@ -21,7 +21,8 @@ from .config import ROOT, settings
 from .llm import ollama, classify_intent
 from .mcp_bridge import mcp_bridge
 from .ollama_readiness import WARM_LIMIT_MS, WarmResult, fast_model_loaded, local_model_status, warm_fast_model, warm_model
-from .safety import ToolError, resolve_confirmation, resolve_safe
+from .run_control import CURRENT_DESKTOP_RUN, DesktopRun, task_permit
+from .safety import PENDING_TTL, ToolError, invalidate_run_reviews, resolve_confirmation, resolve_safe
 from .tools.browser import BROWSER
 
 WEB = ROOT / "web"
@@ -29,6 +30,7 @@ agent = Agent()
 sessions = SessionStore()
 run_lock = asyncio.Semaphore(2)
 _fails: dict[str, tuple[int, float]] = {}
+_desktop_runs: dict[tuple[str, str], DesktopRun] = {}
 
 
 class PriorityRequestQueue:
@@ -196,9 +198,17 @@ async def require_auth(request: Request) -> None:
     _fails.pop(ip, None)
 
 
+class TaskRef(BaseModel):
+    session_id: str = Field(min_length=1, max_length=64)
+    task_id: str = Field(min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+
+
 class ChatIn(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     session_id: str = Field(min_length=1, max_length=64)
+
+
+    task_id: str | None = Field(default=None, min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
 
 
 class ResetIn(BaseModel):
@@ -267,37 +277,86 @@ async def ping() -> dict[str, object]:
     return {"ok": True, "model": settings.model, "model_ready": await ollama.model_ready()}
 
 
+def _prune_desktop_runs() -> None:
+    now = time.monotonic()
+    for key, run in list(_desktop_runs.items()):
+        if run.finished_at is not None and now - run.finished_at > PENDING_TTL:
+            _desktop_runs.pop(key, None)
+
+
+@app.post("/api/chat/stop", dependencies=[Depends(require_auth)])
+async def stop_chat(body: TaskRef) -> dict[str, str]:
+    _prune_desktop_runs()
+    run = _desktop_runs.get((body.session_id, body.task_id))
+    if run is None:
+        raise HTTPException(404, "Task not found")
+    run.stop.set()
+    invalidate_run_reviews(run)
+    return {"status": "stopped" if run.finished_at is not None else "stop_requested"}
+
+
 @app.post("/api/chat", dependencies=[Depends(require_auth)])
 async def chat(body: ChatIn, request: Request) -> StreamingResponse:
     session = sessions.get(body.session_id)
+    control = None
+    key = None
+    if body.task_id is not None:
+        _prune_desktop_runs()
+        key = (body.session_id, body.task_id)
+        if key in _desktop_runs:
+            raise HTTPException(409, "Task ID already exists")
+        if len(_desktop_runs) >= 256:
+            raise HTTPException(503, "Too many desktop tasks")
+        control = _desktop_runs[key] = DesktopRun()
+
+    def sse(event: dict[str, Any]) -> str:
+        return f"data: {json.dumps(event)}\n\n"
 
     async def stream() -> AsyncIterator[str]:
-        if run_lock.locked():
-            yield f"data: {json.dumps({'type': 'status', 'text': 'waiting for previous task...'})}\n\n"
-        async with run_lock:
-            gen = agent.run(session, body.message)
-            awaiting_approval = False
-            try:
-                async for event in gen:
+        token = CURRENT_DESKTOP_RUN.set(control)
+        awaiting_approval = False
+        try:
+            if control is not None:
+                yield sse({"type": "task_accepted", "task_id": body.task_id})
+            if run_lock.locked():
+                yield sse({"type": "status", "text": "waiting for previous task..."})
+            async with task_permit(run_lock, control) as granted:
+                if granted:
+                    gen = agent.run(session, body.message)
                     try:
-                        disconnected = await request.is_disconnected()
-                    except Exception:
-                        disconnected = False
-                    if disconnected:
-                        break
-                    yield f"data: {json.dumps(event)}\n\n"
-                    if event["type"] == "awaiting_approval":
-                        awaiting_approval = True
-                    if event["type"] in {"final", "error"}:
-                        completion = {"type": "run_completed", "run_id": event["run_id"],
-                                      "outcome": "awaiting_approval" if awaiting_approval and event["type"] == "final" else event["type"]}
-                        yield f"data: {json.dumps(completion)}\n\n"
-            finally:
-                try:
-                    await gen.aclose()
-                except Exception:
-                    pass
-        yield 'data: {"type": "done"}\n\n'
+                        async for event in gen:
+                            if control is not None and control.stop.is_set():
+                                break
+                            try:
+                                disconnected = await request.is_disconnected()
+                            except Exception:
+                                disconnected = False
+                            if disconnected:
+                                break
+                            if control is not None and control.stop.is_set():
+                                break
+                            if event["type"] in {"confirm", "awaiting_approval"}:
+                                awaiting_approval = True
+                            if event["type"] in {"final", "error"} and control is not None:
+                                control.finished_at = time.monotonic()
+                                if not awaiting_approval and key is not None:
+                                    _desktop_runs.pop(key, None)
+                            yield sse(event)
+                            if event["type"] in {"final", "error"}:
+                                yield sse({"type": "run_completed", "run_id": event["run_id"],
+                                           "outcome": "awaiting_approval" if awaiting_approval and event["type"] == "final" else event["type"]})
+                    finally:
+                        await gen.aclose()
+            if control is not None and control.stop.is_set():
+                yield sse({"type": "task_stopped", "task_id": body.task_id})
+            yield sse({"type": "done"})
+        finally:
+            CURRENT_DESKTOP_RUN.reset(token)
+            if control is not None and key is not None:
+                keep_review = awaiting_approval and control.finished_at is not None and not control.stop.is_set()
+                if not keep_review:
+                    invalidate_run_reviews(control)
+                    _desktop_runs.pop(key, None)
 
     return StreamingResponse(
         stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}

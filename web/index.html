@@ -70,7 +70,7 @@
         <button id="mic" type="button" class="icon ghost" aria-label="Dictate a draft" aria-pressed="false" title="Dictate a draft"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 9v3"/></svg></button>
         <button id="send" class="icon" type="submit" aria-label="Send task"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button>
       </form>
-      <div class="composer-note"><span>Enter to send · Shift + Enter for a new line</span><button id="stop" type="button" class="ghost hidden">Stop receiving</button></div>
+      <div class="composer-note"><span>Enter to send · Shift + Enter for a new line</span><button id="stop" type="button" class="ghost hidden">Stop task</button></div>
       <p id="voiceFeedback" class="voice-feedback hidden" role="status"></p>
     </div>
   </main>
@@ -79,6 +79,22 @@
     <div class="run-state" role="status"><span class="dot" id="dot" aria-hidden="true"></span><span id="status">Idle</span></div>
     <ol id="timeline" class="timeline" aria-label="Latest run events"></ol>
     <p id="timelineEmpty" class="subtle">Task progress and approval requests show up here as the agent works.</p>
+    <section class="live-panel" aria-labelledby="liveTitle">
+      <h2 id="liveTitle">Live session</h2>
+      <div id="voiceControls" class="hidden">
+        <label for="voiceLanguage">Dictation language</label>
+        <select id="voiceLanguage">
+          <option value="">Browser language</option>
+          <option value="en-IN">English (India)</option>
+          <option value="hi-IN">Hindi (India)</option>
+          <option value="en-US">English (US)</option>
+        </select>
+      </div>
+      <p>Preview a tab, window or screen here. Frames stay in this browser and aren't sent to the model.</p>
+      <button id="screenShare" type="button" class="ghost" disabled>Choose screen source</button>
+      <p id="screenStatus" role="status">Screen preview is off.</p>
+      <video id="screenVideo" class="hidden" aria-label="Local screen preview" autoplay muted playsinline></video>
+    </section>
     <div class="model-panel"><span class="eyebrow">LOCAL MODEL</span><strong id="model">Not connected</strong><span id="modelDetail">Connect to check model availability.</span><button id="checkModel" type="button" class="ghost" disabled>Check connection</button></div>
   </aside>
 </div>

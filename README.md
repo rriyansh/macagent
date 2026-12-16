@@ -73,6 +73,8 @@ With no Skydive flag, launchers continue to use the existing desktop and phone p
 
 ### Desktop control desk
 
+Try the [practice desk](http://127.0.0.1:8765/practice/) after starting the desktop service. It demonstrates the guide, review, and stop flow with a sample page: no token, model, or macOS permissions required.
+
 Start with a typed task or a starter card. Cards and recent commands fill
 the draft without sending it. Use **Send** or Enter, with Shift+Enter for
 a new line. Recent command text is saved in this browser, so only use a
@@ -82,22 +84,29 @@ submit, and you can keep editing a draft during an earlier task.
 The **Run activity** panel shows live events from the desktop service.
 Tool calls and results appear in the conversation, and any proposed
 state-changing action is shown with its arguments and separate Approve
-and Deny buttons. Resolve pending reviews before starting another task
-or a new session. **Stop receiving** disconnects the browser's task
-stream; it does not undo or guarantee interruption of OS work already
-dispatched. It does not approve or deny pending proposals.
+and Deny buttons. Resolve pending reviews before starting a new task, or select **Stop task** to discard that task's unapproved proposals. On an active run, the service acknowledges the stop request and stops before dispatching further work at its next safe boundary. **Task stopped** is final feedback, not an undo; an action already sent to macOS or another tool can still finish.
 
-**Check connection** checks the local Ollama model without sending a
-task. Dictation is shown only in browsers that support browser-managed
-on-device speech recognition. It needs microphone permission and an
-installed language pack; transcripts fill the draft and are never
-submitted automatically. There is no network speech fallback.
+**Check connection** checks the local Ollama model without sending a task.
+
+- **Live dictation:** Pick a language under **Live session**, then click the
+  microphone. On compatible browsers with an installed on-device language
+  pack, speech appears live and finalized phrases go into the editable draft.
+  Click the microphone again to stop. Listening also stops after 60 seconds or
+  when leaving the tab. No background listening or cloud speech fallback.
+- **Live screen preview:** Select **Choose screen source** and choose a tab,
+  window, or display in the browser's own picker. The preview stays in the
+  active browser session: no screen audio, recording, storage, upload, or
+  model input. Select **Stop screen preview**, use the browser's own stop
+  control, or wait for the five-minute limit. Avoid sharing a source that
+  shows passwords or other private information.
+- **Control:** Send the reviewed draft to act using the existing scoped
+  workspace and supported tools. Keep approvals on. A screen preview does not
+  grant system-wide mouse or keyboard control.
 
 The interface takes design cues from the live activity and owner review
 flows of [Open Skydive](https://valen-team.github.io/open-skydive/) and
-[OpenAI Skydive](https://openai.com/index/meet-skydive/). It does not add
-full-screen capture, native mouse takeover, or arbitrary keyboard
-control. It leaves the optional scoped native tools and the separate
+[OpenAI Skydive](https://openai.com/index/meet-skydive/). Browser screen previews are local-only; the agent cannot inspect their
+frames, take over the mouse, or type arbitrarily. It leaves the optional scoped native tools and the separate
 iPhone companion unchanged.
 
 ### Readiness and model selection
