@@ -245,6 +245,52 @@ unchanged. [Native verification checklist](docs/verify-on-mac.md#phase-3-preview
 
 The existing desktop can act as an MCP **client** for owner-configured tools when explicitly enabled. [Read the transport boundaries](docs/ARCHITECTURE.md#optional-mcp) before configuring a server. There is no new inbound MCP listener, network exposure, or upstream MCP bridge in Phase 1.
 
+## Skydive interaction parity
+
+This is an independent, opt-in prototype; it is not OpenAI Skydive.
+**PARTIAL** means a scoped component or offline test exists, not that the
+whole native behavior ships. **BLOCKED** means there is no safe verified
+native path here. Native behavior remains **UNVERIFIED on real hardware**.
+No all-app control, provider retention guarantee, or speed parity is claimed.
+
+| ID | Status | Evidence or remaining limit |
+|---|---|---|
+| S1 | PARTIAL | Bounded continuous frame pump tested with a fake exact-window source. No production source registered at this upstream pin. |
+| S2 | PARTIAL | Partial transcripts interrupt stale planning. No raw live audio-token transport or native microphone binding. |
+| S3 | PARTIAL | Shared voice/text scope with generation checks; actual desktop switch not wired. |
+| S4 | BLOCKED | Production runner only supports one synthetic FixtureApp field. No unrestricted system-wide input. |
+| S5 | PARTIAL | Browser canvas draws circles, arrows, rectangles, lines, labels and flowcharts; native overlay bridge is not integrated. |
+| S6 | PARTIAL | Canvas color, width and text styling are bounded; native style persistence is not wired. |
+| S7 | PARTIAL | Browser clear-one/clear-all and pointer affordances tested; no native overlay clearing proof. |
+| S8 | PARTIAL | Separate action pacing profiles and private persistence; no production action timing wired. |
+| S9 | PARTIAL | Separate bounded provider speed profiles; no authenticated latency measurement. |
+| S10 | PARTIAL | Stop, double Escape and shortcut modeled offline; no real global key listener in this batch. |
+| S11 | PARTIAL | Minimized-active and stopped are distinct states in the offline lifecycle. Native window behavior is not wired. |
+| S12 | PARTIAL | Physical input modeled through an injected event source; approval invalidation and explicit resume tested. Native hook is unverified. |
+| S13 | PARTIAL | Exact one-shot approval and a cancellable minimum three-second wait tested for a synthetic edit. Sensitive operations are blocked rather than executed. |
+| S14 | PARTIAL | Typed action refusal and decision-only metadata; not a production-wide safety architecture. |
+| S15 | PARTIAL | Typed native doctor matrix exists; real UI/Mac permission behavior is not verified. |
+| S16 | PARTIAL | Ctrl+Space default and configurable binding tested with injected listener. No native global shortcut claim. |
+| S17 | BLOCKED | No native draggable floating panel wired. The menu-bar shell is separate. |
+| S18 | PARTIAL | Default-empty local instructions with provider-specific consent; not injected into production prompts. |
+| S19 | PARTIAL | Local elapsed-time/action accounting, notices and pause tested; no billing or native meter. |
+| S20 | PARTIAL | New capture/transcript paths keep contents in memory and do not write raw media. No claim about a future provider's retention. |
+| S21 | PARTIAL | Guide cannot authorize actions; scoped native and mock paths are not a unified live session. |
+| S22 | BLOCKED | First-frame and action-to-next-frame counters exist; a sub-second first action has not been measured on a physical Mac. |
+| S23 | PARTIAL | Structured waiting and permission hints exist; native UI binding is pending. |
+
+### Parity environment
+
+| Variable | Default | Effect |
+|---|---|---|
+| `SKYDIVE_ENGINE` | `off` | Leaves the upstream engine disconnected until opted in. |
+| `SKYDIVE_PREVIEW` | `off` | Keeps the existing scoped-preview route off. |
+| `SKYDIVE_LIVE_CAPTURE` | `off` | Enables the frame-pump contract for a verified injected source; does not install a source. |
+| `SKYDIVE_VOICE` | `off` | Allows the partial-transcript contract when an approved source is explicitly supplied. No microphone is opened automatically. |
+| `SKYDIVE_OVERLAY` | `off` in the product | The overlay module requires explicit enablement from its host. No native overlay launches automatically. |
+
+No new environment file is needed. See the [real-Mac checklist](docs/verify-on-mac.md#parity-checklist).
+
 ## Roadmap
 
 1. **Phase 1:** Pinned engine adapter, fake provider, mock frames, non-actuating sink and Linux CI.
