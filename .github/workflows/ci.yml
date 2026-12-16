@@ -121,14 +121,44 @@ jobs:
           python -m unittest discover -s tests/engine -p 'test_*pre*.py' -v
 
   byok-menu-build:
-    runs-on: macos-latest
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-26
+            arch: arm64
+          - runner: macos-26-intel
+            arch: x86_64
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Build and test native shell without opening AppKit or using Keychain
         run: |
+          test "$(uname -m)" = "${{ matrix.arch }}"
           swift test --package-path native/menubar
           swift run --package-path native/menubar SkydiveMenu --check
           echo 'Native capture, input, and Keychain interaction are not verified by CI'
+
+  byok-desktop-core:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Install the shared core test dependency
+        run: python -m pip install 'httpx>=0.29.0'
+      - name: Test offline core without native desktop access
+        run: |
+          python -m app.live_session.demo
+          python -m unittest discover -s tests -p "test_live_session*.py" -v
