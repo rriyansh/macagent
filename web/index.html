@@ -79,6 +79,22 @@
     <div class="run-state" role="status"><span class="dot" id="dot" aria-hidden="true"></span><span id="status">Idle</span></div>
     <ol id="timeline" class="timeline" aria-label="Latest run events"></ol>
     <p id="timelineEmpty" class="subtle">Task progress and approval requests show up here as the agent works.</p>
+    <section class="live-panel" aria-labelledby="liveTitle">
+      <h2 id="liveTitle">Live session</h2>
+      <div id="voiceControls" class="hidden">
+        <label for="voiceLanguage">Dictation language</label>
+        <select id="voiceLanguage">
+          <option value="">Browser language</option>
+          <option value="en-IN">English (India)</option>
+          <option value="hi-IN">Hindi (India)</option>
+          <option value="en-US">English (US)</option>
+        </select>
+      </div>
+      <p>Preview a tab, window or screen here. Frames stay in this browser and aren't sent to the model.</p>
+      <button id="screenShare" type="button" class="ghost" disabled>Choose screen source</button>
+      <p id="screenStatus" role="status">Screen preview is off.</p>
+      <video id="screenVideo" class="hidden" aria-label="Local screen preview" autoplay muted playsinline></video>
+    </section>
     <div class="model-panel"><span class="eyebrow">LOCAL MODEL</span><strong id="model">Not connected</strong><span id="modelDetail">Connect to check model availability.</span><button id="checkModel" type="button" class="ghost" disabled>Check connection</button></div>
   </aside>
 </div>

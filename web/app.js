@@ -57,12 +57,12 @@
     scroll();
     return b;
   }
-  function putDraft(text, { append = false } = {}) {
+  function putDraft(text, { append = false, focus = true } = {}) {
     const current = input.value || '';
     if (append && current.trim()) text = current.trimEnd() + '\n' + text;
     input.value = text.slice(0, 4000);
     resize();
-    input.focus();
+    if (focus) input.focus();
   }
   function renderHistory() {
     const list = $('#historylist');
@@ -416,47 +416,154 @@
     const feedback = $('#voiceFeedback');
     if (!Speech || typeof Speech.available !== 'function' || !('processLocally' in Speech.prototype)) {
       mic.style.display = 'none';
-      return;
+      return () => {};
     }
-    let recognition;
+
+    let active = null;
+    let ticket = 0;
+    $('#voiceControls').classList.remove('hidden');
     const say = (message) => {
       feedback.textContent = message;
       feedback.classList.toggle('hidden', !message);
     };
-    const notListening = () => {
-      recognition = null;
+    function finish(rec, message, abort = false) {
+      if (!rec || rec !== active) return;
+      active = null;
+      clearTimeout(rec.deadline);
       mic.classList.remove('listening');
       mic.setAttribute('aria-pressed', 'false');
-    };
+      say(message);
+      if (abort) {
+        try { rec.device.abort(); } catch (_) { /* Device already stopped. */ }
+      }
+    }
+    function cancelVoice() {
+      ticket++;
+      mic.disabled = false;
+      finish(active, 'Mic off. Finalized text stays in your draft.', true);
+    }
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) cancelVoice();
+    });
     mic.onclick = async () => {
-      if (recognition) { recognition.stop(); return; }
+      if (active) { cancelVoice(); return; }
+      if (mic.disabled || document.hidden) return;
+      const attempt = ++ticket;
       mic.disabled = true;
       try {
-        const lang = navigator.language || 'en-US';
-        if (await Speech.available({ langs: [lang], processLocally: true }) !== 'available') {
-          say('On-device dictation needs an installed browser language pack.');
+        const lang = $('#voiceLanguage').value || navigator.language || 'en-US';
+        const available = await Speech.available({ langs: [lang], processLocally: true });
+        if (attempt !== ticket) return;
+        if (available !== 'available') {
+          say('Install the selected on-device browser language pack first.');
           return;
         }
-        recognition = new Speech();
-        recognition.lang = lang;
-        recognition.processLocally = true;
-        recognition.onresult = (event) => {
-          putDraft(event.results[0][0].transcript, { append: true });
-          say('Review the draft, then send when ready.');
+        const device = new Speech();
+        const rec = { device, deadline: null, nextFinal: 0 };
+        active = rec;
+        device.lang = lang;
+        device.processLocally = true;
+        device.continuous = true;
+        device.interimResults = true;
+        // Ignore all callbacks from a stopped/replaced session.
+        device.onresult = (event) => {
+          if (active !== rec) return;
+          for (let i = Math.max(rec.nextFinal, event.resultIndex); i < event.results.length; i++) {
+            const result = event.results[i];
+            const transcript = result[0]?.transcript?.trim();
+            if (!result.isFinal) {
+              if (transcript) say('Hearing: ' + transcript.slice(0, 180));
+              break;
+            }
+            rec.nextFinal = i + 1;
+            if (transcript) putDraft(transcript, { append: true, focus: false });
+            say('Listening on this device. Review the draft before sending.');
+          }
         };
-        recognition.onerror = () => { notListening(); say('On-device dictation could not complete.'); };
-        recognition.onend = notListening;
-        recognition.start();
+        device.onerror = () => finish(rec, 'On-device dictation stopped. Check mic permissions and the language pack.', true);
+        device.onend = () => finish(rec, 'Mic off. Review the draft before sending.');
+        device.start();
+        if (active !== rec) return;
+        rec.deadline = setTimeout(() => finish(rec, 'Mic off after 60 seconds. Review the draft before sending.', true), 60000);
         mic.classList.add('listening');
         mic.setAttribute('aria-pressed', 'true');
-        say('Listening on this device…');
-      } catch (error) {
-        notListening();
+        say('Listening on this device for up to 60 seconds…');
+      } catch (_) {
+        if (attempt !== ticket) return;
+        finish(active, 'On-device dictation is unavailable here.', true);
         say('On-device dictation is unavailable here.');
       } finally {
-        mic.disabled = false;
+        if (attempt === ticket) mic.disabled = false;
       }
     };
+    return cancelVoice;
+  }
+
+  function initScreenPreview() {
+    const button = $('#screenShare');
+    const status = $('#screenStatus');
+    const video = $('#screenVideo');
+    const media = navigator.mediaDevices;
+    if (typeof media?.getDisplayMedia !== 'function') {
+      status.textContent = 'Screen preview needs a browser that supports screen sharing.';
+      return () => {};
+    }
+    let stream = null;
+    let picking = false;
+    let attempt = 0;
+    let deadline;
+    const stop = (message = 'Screen preview is off.') => {
+      attempt++;
+      picking = false;
+      clearTimeout(deadline);
+      const oldStream = stream;
+      stream = null;
+      video.srcObject = null;
+      video.classList.add('hidden');
+      oldStream?.getTracks().forEach(track => track.stop());
+      button.disabled = false;
+      button.textContent = 'Choose screen source';
+      status.textContent = message;
+    };
+    button.disabled = false;
+    button.onclick = async () => {
+      if (stream) { stop(); return; }
+      if (picking) return;
+      const request = ++attempt;
+      picking = true;
+      button.disabled = true;
+      status.textContent = 'Choose a source in the browser picker.';
+      try {
+        const picked = await media.getDisplayMedia({ video: true, audio: false });
+        if (request !== attempt) {
+          picked.getTracks().forEach(track => track.stop());
+          return;
+        }
+        const track = picked.getVideoTracks()[0];
+        if (!track || track.readyState !== 'live' || picked.getAudioTracks().length) {
+          picked.getTracks().forEach(item => item.stop());
+          stop('No supported video-only source was shared.');
+          return;
+        }
+        stream = picked;
+        track.addEventListener('ended', () => {
+          if (stream === picked) stop('Screen sharing ended.');
+        }, { once: true });
+        video.srcObject = picked;
+        video.classList.remove('hidden');
+        button.textContent = 'Stop screen preview';
+        status.textContent = 'Live preview · only in this tab · stops after 5 minutes.';
+        deadline = setTimeout(() => stop('Screen preview closed after 5 minutes.'), 300000);
+      } catch (_) {
+        if (request === attempt) stop('No screen shared. Check permissions or choose a source again.');
+      } finally {
+        if (request === attempt) {
+          picking = false;
+          button.disabled = false;
+        }
+      }
+    };
+    return stop;
   }
 
   $('#loginform').addEventListener('submit', (e) => {
@@ -483,6 +590,8 @@
     updateControls();
     try {
       await api('/api/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session_id: S.sid }) });
+      cancelVoice();
+      closeScreenPreview();
       S.sid = uid();
       localStorage.setItem('sid', S.sid);
       log.replaceChildren();
@@ -498,7 +607,12 @@
     }
   };
 
-  initVoice();
+  const cancelVoice = initVoice();
+  const closeScreenPreview = initScreenPreview();
+  window.addEventListener?.('pagehide', () => {
+    cancelVoice();
+    closeScreenPreview();
+  });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
   try {
     const saved = JSON.parse(localStorage.getItem('history') || '[]');
