@@ -255,7 +255,7 @@ No all-app control, provider retention guarantee, or speed parity is claimed.
 
 | ID | Status | Evidence or remaining limit |
 |---|---|---|
-| S1 | PARTIAL | Bounded continuous frame pump tested with a fake exact-window source. No production source registered at this upstream pin. |
+| S1 | PARTIAL | Bounded frame pump and in-flight disconnect cancellation are tested with a fake exact-window source. No production source registered at this upstream pin. |
 | S2 | PARTIAL | Partial transcripts interrupt stale planning. No raw live audio-token transport or native microphone binding. |
 | S3 | PARTIAL | Shared voice/text scope with generation checks; actual desktop switch not wired. |
 | S4 | BLOCKED | Production runner only supports one synthetic FixtureApp field. No unrestricted system-wide input. |
@@ -276,7 +276,7 @@ No all-app control, provider retention guarantee, or speed parity is claimed.
 | S19 | PARTIAL | Local elapsed-time/action accounting, notices and pause tested; no billing or native meter. |
 | S20 | PARTIAL | New capture/transcript paths keep contents in memory and do not write raw media. No claim about a future provider's retention. |
 | S21 | PARTIAL | Guide cannot authorize actions; scoped native and mock paths are not a unified live session. |
-| S22 | BLOCKED | First-frame and action-to-next-frame counters exist; a sub-second first action has not been measured on a physical Mac. |
+| S22 | PARTIAL | First-frame, frame-to-first-action, drop and action-to-next-frame metrics are available in memory; 100-sample persistence and native latency are not verified. |
 | S23 | PARTIAL | Structured waiting and permission hints exist; native UI binding is pending. |
 
 ### Offline browser mock lab
@@ -301,6 +301,10 @@ instructions, or operate any app.
 | `SKYDIVE_LIVE_CAPTURE` | `off` | Enables the frame-pump contract for a verified injected source; does not install a source. |
 | `SKYDIVE_VOICE` | `off` | Allows the partial-transcript contract when an approved source is explicitly supplied. No microphone is opened automatically. |
 | `SKYDIVE_OVERLAY` | `off` in the product | Explicit opt-in in parity configuration. The standalone synthetic lab opts into its own canvas; no native overlay launches automatically. |
+
+| `SKYDIVE_INPUT` | `off` | Reserved explicit opt-in for parity input. Parsing it does not arm native input. |
+| `SKYDIVE_TAKEOVER` | `off` | Reserved explicit opt-in for native takeover. Parsing it does not register a native hook. |
+| `SKYDIVE_USAGE_METER` | `off` | Reserved explicit opt-in for product-level metering. The offline fixture exercises its own local meter. |
 
 No new environment file is needed. See the [real-Mac checklist](docs/verify-on-mac.md#parity-checklist).
 
