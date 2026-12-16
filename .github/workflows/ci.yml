@@ -1,7 +1,7 @@
 name: Verify Mac Agent source
 on:
   push:
-    branches: [main, feat/phase3-local-preview]
+    branches: [main, feat/phase3-local-preview, feat/byok-live-session]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -119,3 +119,16 @@ jobs:
         run: |
           echo 'Native preview: UNVERIFIED on real Mac'
           python -m unittest discover -s tests/engine -p 'test_*pre*.py' -v
+
+  byok-menu-build:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build and test native shell without opening AppKit or using Keychain
+        run: |
+          swift test --package-path native/menubar
+          swift run --package-path native/menubar SkydiveMenu --check
+          echo 'Native capture, input, and Keychain interaction are not verified by CI'
