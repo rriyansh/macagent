@@ -14,6 +14,7 @@ from typing import Literal
 
 from .mock_backend import DEMO_REQUEST
 from .drive_policy import REQUEST
+from .permission_preflight import ERROR_CODES
 
 
 PIN = "e6b7af6dabd70ba81b14d096725f147a3d99dc8f"
@@ -133,7 +134,7 @@ class SkydiveAdapter:
         if isinstance(data.get("error"), str) and data["error"] in {
             "skydive_requires_permissions", "skydive_requires_upstream", "skydive_requires_textedit",
             "skydive_password_field_blocked", "skydive_input_interrupted", "skydive_audit_unavailable",
-            "skydive_input_unverified",
+            "skydive_input_unverified", *ERROR_CODES.values(),
         }:
             raise SkydiveError(data["error"])
         try:

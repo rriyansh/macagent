@@ -72,13 +72,15 @@ async def practice(source: Path) -> dict:
         raise Blocked("skydive_requires_upstream") from None
 
     from app import audit
-    from app.engine.drive_policy import PLAN, REQUEST, TEXT, allowed, missing_permissions
+    from app.engine.drive_policy import PLAN, REQUEST, TEXT, allowed
+    from app.engine.permission_preflight import permission_preflight
     from app.engine.mock_backend import MockSkydiveBackend
 
     if not Path(openskydive.__file__).resolve().is_relative_to(source / "openskydive"):
         raise Blocked("skydive_requires_upstream")
-    if missing_permissions(_perm_checks_macos()):
-        raise Blocked("skydive_requires_permissions")
+    _, error = permission_preflight(_perm_checks_macos(), "drive", log=True)
+    if error:
+        raise Blocked(error)
     import AppKit
     import ApplicationServices
     import Quartz
