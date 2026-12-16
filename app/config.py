@@ -37,6 +37,13 @@ def _finite_float_env(name: str, default: str) -> float:
     return number
 
 
+def _skydive_flag(name: str) -> bool:
+    """Parity flags are exact opt-in: only "on" enables, as in every
+    engine/native module. Accepting true/1/yes here alone meant e.g.
+    SKYDIVE_VOICE=true opened /api/voice while native voice stayed off."""
+    return _env(name, "off") == "on"
+
+
 def _path(value: str) -> Path:
     return Path(os.path.expanduser(value.strip().strip('"'))).resolve()
 
@@ -148,13 +155,13 @@ def load() -> Settings:
         agent_max_wall_seconds=max(1, min(300, _integer_env("AGENT_MAX_WALL_SECONDS", "300"))),
         ollama_warm_reasoning=_env("OLLAMA_WARM_REASONING", "false").lower() in {"1", "true", "yes"},
         ollama_warmup=_env("OLLAMA_WARMUP", "true").lower() in {"1", "true", "yes"},
-        skydive_live_capture=_env("SKYDIVE_LIVE_CAPTURE", "off").lower() in {"1", "true", "yes", "on"},
-        skydive_preview=_env("SKYDIVE_PREVIEW", "off").lower() in {"1", "true", "yes", "on"},
-        skydive_voice=_env("SKYDIVE_VOICE", "off").lower() in {"1", "true", "yes", "on"},
-        skydive_input=_env("SKYDIVE_INPUT", "off").lower() in {"1", "true", "yes", "on"},
-        skydive_takeover=_env("SKYDIVE_TAKEOVER", "off").lower() in {"1", "true", "yes", "on"},
-        skydive_overlay=_env("SKYDIVE_OVERLAY", "off").lower() in {"1", "true", "yes", "on"},
-        skydive_usage_meter=_env("SKYDIVE_USAGE_METER", "off").lower() in {"1", "true", "yes", "on"},
+        skydive_live_capture=_skydive_flag("SKYDIVE_LIVE_CAPTURE"),
+        skydive_preview=_skydive_flag("SKYDIVE_PREVIEW"),
+        skydive_voice=_skydive_flag("SKYDIVE_VOICE"),
+        skydive_input=_skydive_flag("SKYDIVE_INPUT"),
+        skydive_takeover=_skydive_flag("SKYDIVE_TAKEOVER"),
+        skydive_overlay=_skydive_flag("SKYDIVE_OVERLAY"),
+        skydive_usage_meter=_skydive_flag("SKYDIVE_USAGE_METER"),
     )
 
 

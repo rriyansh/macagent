@@ -45,3 +45,11 @@ def test_numeric_settings_keep_explicit_values_and_legacy_max_steps(monkeypatch,
 
     monkeypatch.setenv("AGENT_MAX_TURNS", "99")
     assert load().max_steps == 15
+
+
+def test_skydive_flags_are_exact_on_opt_in(monkeypatch, tmp_path):
+    monkeypatch.setenv("WORKSPACE", str(tmp_path))
+    for value, expected in [("on", True), ("off", False), ("true", False),
+                            ("1", False), ("yes", False), ("ON", False)]:
+        monkeypatch.setenv("SKYDIVE_VOICE", value)
+        assert load().skydive_voice is expected, value
