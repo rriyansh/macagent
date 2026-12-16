@@ -77,10 +77,10 @@ Set your own environment values outside Git; no config template is needed for th
 
 | Variable | Value or default |
 | --- | --- |
-| `SKYDIVE_ENGINE` | `off` by default. Set `dry_run` for the demo. `live` is rejected in Phase 1. |
+| `SKYDIVE_ENGINE` | `off` by default. Set `dry_run` for the demo, or use `live` with the explicit local terminal flag for the fixed practice task. |
 | `SKYDIVE_UPSTREAM_DIR` | Defaults to the repository's `.skydive-upstream` checkout; only the pinned commit is accepted. |
 | `SKYDIVE_PYTHON` | Defaults to the repository's `.venv-skydive/bin/python`. |
-| `OPENSKYDIVE_PROVIDER` | Phase 1 defaults to `fake:`. Cloud providers are rejected by the adapter. |
+| `OPENSKYDIVE_PROVIDER` | Defaults to `fake:`. Both practice paths reject all cloud providers. |
 | `OPENSKYDIVE_DECIDER` | Set `none` for the standalone upstream doctor command above. The adapter uses the upstream local gate. |
 | `APP_TOKEN`, `PHONE_TOKEN` | Separate private credentials for the existing desktop and phone; not used by the dry run. |
 | `BIND_HOST`, `PORT`, `PHONE_PORT` | Keep loopback `127.0.0.1`; desktop `8765`, phone `8766` by default. |
@@ -90,11 +90,34 @@ Set your own environment values outside Git; no config template is needed for th
 
 ## Permissions (macOS)
 
-Phase 1 dry-run requests none. For any future native integration, check **Screen Recording** for capture, **Accessibility** for app inspection/control, and **Input Monitoring** for key and pointer interruption using upstream doctor. [Upstream lists macOS 14+ and Apple Silicon](https://github.com/Anil-matcha/open-skydive#install). Do not infer Intel support from a passing Linux test. See [real Mac verification](docs/native-mac-verification.md).
+Phase 1 dry-run requests none. For any future native integration, check **Screen Recording** for capture, **Accessibility** for app inspection/control, and **Input Monitoring** for key and pointer interruption using upstream doctor. [Upstream lists macOS 14+ and Apple Silicon](https://github.com/Anil-matcha/open-skydive#install). Do not infer Intel support from a passing Linux test. See the [real Mac verification checklist](docs/verify-on-mac.md).
+
+## Live mode (Phase 2)
+
+**Experimental; requires macOS verification.** The local terminal command below
+allows one fixed typing exercise in an explicitly focused, disposable TextEdit
+document. It is not general mouse/keyboard automation.
+
+```sh
+SKYDIVE_ENGINE=live OPENSKYDIVE_PROVIDER=fake: python3.12 -m app.engine.skydive_adapter --live
+```
+
+Check the [macOS prerequisites, walkthrough and no-input checks](docs/verify-on-mac.md)
+before running it. The only input destination is the guarded TextEdit PID; the
+worker refuses unsupported targets without switching apps. In the pinned upstream,
+Background (targeted app execution without taking the pointer) and Guide (overlays
+without acting) need the upstream macOS app client. This terminal integration
+refuses those modes with typed errors. It does not expose native control through
+MCP, the phone, or the desktop API.
 
 ## Safety
 
-The upstream adapter starts **off**. If enabled, it can only rehearse synthetic input. The legacy approval gate and audit log remain in place. Upstream Open Skydive documents **Esc-Esc** as its live stop; this wrapper does not implement or claim that shortcut. For terminal dry runs, Ctrl+C exits; there are no dispatched input events to undo.
+The adapter starts **off**. Dry-run remains the only mode without explicit native confirmation. In Drive practice, the upstream gate runs before the wrapper permits one fixed action. The existing desktop and phone approval paths are unchanged. The private audit log stores verdict outcomes and timing without raw input, screen data or passwords.
+
+- Contextual actions such as sending, deleting, paying, entering credentials, running shell commands or changing other apps are refused, not auto-approved. The upstream gate can also deny the approved practice action.
+- The worker reads only AX role metadata, refuses secure keyboard input, and never takes screenshots or reads AX values. The fake model runs offline; telemetry is disabled.
+- Upstream's input monitor is mandatory. Real input interrupts the practice; its Esc-Esc stop is wired through the same monitor and still needs physical testing.
+- Ctrl+C cancels before the worker starts; neither dry-run nor a failed preflight falls back to native control.
 
 [Security and reporting](SECURITY.md)
 
@@ -105,7 +128,7 @@ The existing desktop can act as an MCP **client** for owner-configured tools whe
 ## Roadmap
 
 1. **Phase 1:** Pinned engine adapter, fake provider, mock frames, non-actuating sink and Linux CI.
-2. **Phase 2:** Supervised native control and safety-gate review. Not started in this integration.
+2. **Phase 2:** Supervised TextEdit Drive practice. Native verification and broader modes are pending.
 3. **Phase 3:** Real-time preview integration and permission testing.
 4. **Phase 4:** Design and verify the upstream MCP bridge.
 5. **Phase 5:** Device testing for remote transport, hardening and release readiness.
