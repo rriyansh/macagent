@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(cd "$(dirname "$0")" && pwd)"
 usage() {
   printf '%s\n' \
-    'Usage: ./run.sh [voice|desktop|phone|login|test|install-daemon|uninstall-daemon|status|start-daemon|token-refresh|copy-token|--copy-token]' \
+    'Usage: ./run.sh [voice|control|desktop|phone|login|test|install-daemon|uninstall-daemon|status|start-daemon|token-refresh|copy-token|--copy-token]' \
     'Run with no arguments (or voice) for the terminal agent. Use desktop for the browser UI.' \
     'Use --copy-token to copy the desktop token at startup, or copy-token if already running.'
 }
@@ -15,7 +15,7 @@ fi
 
 case "${1:-}" in
   -h|--help|help) usage; exit 0 ;;
-  ''|voice|desktop|phone|login|test|install-daemon|uninstall-daemon|status|start-daemon|token-refresh|copy-token|--copy-token) ;;
+  ''|voice|control|desktop|phone|login|test|install-daemon|uninstall-daemon|status|start-daemon|token-refresh|copy-token|--copy-token) ;;
   *) printf '%s\n' 'Unknown launcher command.' >&2; usage >&2; exit 2 ;;
 esac
 
@@ -25,6 +25,10 @@ export PATH="/usr/local/bin:/opt/homebrew/bin:/Applications/Tailscale.app/Conten
 
 if [ -z "${1:-}" ] || [ "$1" = "voice" ]; then
   exec .venv/bin/python -m app.desktop_voice
+fi
+
+if [ "${1:-}" = "control" ]; then
+  exec .venv/bin/python -m app.desktop_input
 fi
 
 if [ "${1:-}" = "copy-token" ]; then

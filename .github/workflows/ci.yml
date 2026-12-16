@@ -4,7 +4,7 @@ on:
     branches: [main]
   pull_request:
     # Validate feature PRs while they are stacked on the desktop redesign.
-    branches: [main, 'feat/skydive-control-desk', 'feat/skydive-supervised-workflow', 'feat/copy-desktop-token']
+    branches: [main, 'feat/skydive-control-desk', 'feat/skydive-supervised-workflow', 'feat/copy-desktop-token', 'feat/headless-nemotron-voice']
   workflow_dispatch:
 permissions:
   contents: read
