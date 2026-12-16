@@ -92,3 +92,50 @@ When an exact-window source is available and reviewed:
    and duration. The mocked timing test is not evidence of native timing.
 
 Report OS/architecture, redacted doctor status, and test results only.
+
+
+## Parity checklist
+
+Do not use private apps, paste a key into the test harness, or choose a whole
+display. Run the tests from the exact parity branch you built. No open-screen
+capture, audio retention or native global listener is implied by Linux success.
+
+1. **Offline baseline and Stop.** Run `./run.sh byok-demo`. Expected:
+   `backend=mock`, `native_input_events=0`, `network_requests=0`.
+   Run `python3 -m pytest -q tests/test_live_capture.py tests/test_live_voice.py
+   tests/test_live_action_gate.py tests/test_live_lifecycle.py`. These validate
+   offline contracts, not physical interrupt timing.
+2. **Permissions.** Run the locally built pinned `"$CLIENT" doctor` with
+   `CLIENT` set to the trusted native binary. Expect separate Screen Recording,
+   Accessibility, Post Events, Input Monitoring and optional Microphone rows.
+   A denied or unknown relevant permission must refuse rather than substitute a
+   capture source. Do not grant Microphone solely for a fixture input test.
+3. **Fixture window.** Use the exact launch commands in the
+   [BYOK guide](BYOK_LIVE_SESSION.md#explicit-native-fixtureapp-smoke-unverified-on-a-physical-mac).
+   List first and select only the trusted single fixture window. Without a
+   cloud provider flag, confirm no network call is made. Check the fixed
+   Search text visually and test that a changed window is rejected.
+4. **Continuous capture.** Run `python3 -m pytest -q tests/test_live_capture.py`
+   and confirm frames keep arriving during a mocked action and duplicate frames
+   are suppressed. Native continuous capture is blocked at this pin: its
+   app/process capture cannot bind one exact approved window ID. Do not use
+   full-screen or app-wide capture to claim this step passed.
+5. **Overlay.** Run `node --test tests/test_parity_overlay.cjs`. Expect clipped
+   rendering and successful clear-one/clear-all. Native overlay drawing,
+   hover dismissal and floating/minimize behavior are not connected here.
+6. **Esc twice, global shortcut and takeover.** Run
+   `python3 -m pytest -q tests/test_live_lifecycle.py tests/test_live_action_gate.py`.
+   Expect injected input tests to confirm the one-second Esc window, a
+   configurable shortcut, and invalidated approval after takeover. Physical
+   key capture and mouse takeover remain unverified; do not enable permissions
+   hoping they will activate an absent listener.
+7. **Microphone and barge-in.** Run `python3 -m pytest -q tests/test_live_voice.py`.
+   Expect partial transcript invalidation, mode switching, and no recorded
+   raw audio. A native microphone and audio-token stream are not connected.
+8. **Metrics and retention.** Confirm no raw frames/audio, clipboard contents,
+   or full transcript occur in run logs or evidence. Record API routing and
+   provider consent separately. A local mock cannot verify provider retention,
+   Intel or Apple Silicon native behavior, or the sub-second first-action goal.
+
+Report only architecture, OS version, named status checks and timing numbers.
+Do not share raw captures or model credentials.
