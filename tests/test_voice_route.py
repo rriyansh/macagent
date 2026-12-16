@@ -44,7 +44,7 @@ def test_voice_route_streams_and_honours_disconnect(monkeypatch):
     monkeypatch.setattr(main.agent, "run", fake_run)
     body = main.VoiceIn(session_id="s1", transcript="hello")
     events = _events(asyncio.run(main.voice_input(body, _Request())))
-    assert [e["type"] for e in events] == ["status", "final", "done"]
+    assert [e["type"] for e in events] == ["status", "final", "run_completed", "done"]
 
     events = _events(asyncio.run(main.voice_input(body, _Request(disconnected=True))))
     assert [e["type"] for e in events] == ["done"]
