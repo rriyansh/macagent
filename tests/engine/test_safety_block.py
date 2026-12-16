@@ -107,6 +107,9 @@ class SafetyPolicyTests(unittest.IsolatedAsyncioTestCase):
 class SafetyGateTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.enterContext(patch.dict("os.environ", {"SKYDIVE_SAFETY_BLOCK": "on"}))
+        # Never write to the real ~/.macagent audit log from tests.
+        self.audit_record = self.enterContext(
+            patch("app.engine.safety_block.audit.record"))
 
     async def test_gate_check_allowed(self):
         gate = SafetyGate()
@@ -137,13 +140,21 @@ class SafetyGateTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_audit_logged_on_block(self):
         gate = SafetyGate()
-        # Just verify it doesn't raise
-        await gate.check_action("key_type", {"bundle": "com.apple.Passwords"}, "session-1")
+        verdict = await gate.check_action(
+            "key_type", {"bundle": "com.apple.Passwords"}, "session-1")
+        self.assertFalse(verdict.allowed)
+        # Regression: asyncio was only imported under __main__, so the
+        # NameError was swallowed and no audit row was ever written.
+        self.audit_record.assert_called_once()
+        args, kwargs = self.audit_record.call_args
+        self.assertEqual(args[0], "safety_blocked_key_type")
+        self.assertEqual(kwargs["run_id"], "session-1")
 
 
 class GlobalSafetyGateTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.enterContext(patch.dict("os.environ", {"SKYDIVE_SAFETY_BLOCK": "on"}))
+        self.enterContext(patch("app.engine.safety_block.audit.record"))
 
     async def test_get_safety_gate_singleton(self):
         gate1 = get_safety_gate()

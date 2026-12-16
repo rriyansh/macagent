@@ -1,9 +1,10 @@
 """Real-time safety block - pre-dispatch policy for all action types."""
 from __future__ import annotations
 
+import asyncio
 import os
 from dataclasses import dataclass
-from typing import Callable, Awaitable
+from typing import Callable
 
 from ..native.backend import NativeError
 from .. import audit
@@ -112,9 +113,10 @@ class SafetyGate:
                     0,
                     "desktop",
                     run_id=session_id,
-                    layer="safety",
                 )
-            except Exception:
+            except OSError:
+                # A failed audit write must not turn a block into an allow
+                # or mask the verdict; the block itself still stands.
                 pass
         
         return verdict
@@ -145,7 +147,6 @@ async def enforce_safety(action: str, args: dict, session_id: str | None = None)
 
 
 if __name__ == "__main__":
-    import asyncio
     async def main():
         gate = SafetyGate()
         # Test denylist
