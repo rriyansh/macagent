@@ -10,7 +10,6 @@ import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
 import hashlib
-import os
 from time import monotonic
 
 from app.native.preview import ExactWindowSource, Frame, TARGETS
@@ -18,10 +17,11 @@ from app.native.share import Lease
 from app.native.stream import JPEG_LIMIT
 
 from .core import SessionDenied
+from .parity_flags import ParityFlags
 
 
 def capture_enabled() -> bool:
-    return os.getenv("SKYDIVE_LIVE_CAPTURE", "off") == "on"
+    return ParityFlags.read().capture
 
 
 @dataclass(frozen=True)
