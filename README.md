@@ -1,75 +1,66 @@
-# Skydive Agent
+# Mac Agent
 
-**Independent macOS agent with an Open Skydive dry-run integration.**
-**Not affiliated with OpenAI or Anil-matcha/open-skydive.**
+Mac Agent is an independent, local-first macOS assistant. It gives you a desktop workspace for chatting with Ollama, reviewing proposed tool actions, and following a task as it runs. An optional iPhone companion connects over your private Tailscale network.
+
+**Not affiliated with OpenAI or the Open Skydive project.** The optional Open Skydive adapter is a separate integration, not the engine behind the default desktop or phone workflows.
 
 [![CI](https://github.com/rriyansh/skydive-macagent/actions/workflows/ci.yml/badge.svg)](https://github.com/rriyansh/skydive-macagent/actions/workflows/ci.yml)
-[![Upstream MIT](https://img.shields.io/badge/upstream%20license-MIT-blue)](https://github.com/Anil-matcha/open-skydive/blob/e6b7af6dabd70ba81b14d096725f147a3d99dc8f/LICENSE)
-[![Python 3.12](https://img.shields.io/badge/Python-3.12-blue)](requirements.txt)
-[![GitHub release](https://img.shields.io/github/v/release/rriyansh/skydive-macagent)](https://github.com/rriyansh/skydive-macagent/releases)
 
-Try Open Skydive's planner on Linux or macOS with synthetic input, no API key, and no mouse or keyboard events. The separate desktop and private iPhone workflows retain their existing MCP tools, approval rules, and audit history.
+[Quick start](#quick-start) · [Desktop control desk](#desktop-control-desk) · [Safety](#safety) · [Environment](#environment) · [MCP](#mcp-integration)
 
-[Features](#features) · [Architecture](#architecture) · [Install](#install) · [Usage](#usage) · [Environment](#environment) · [Safety](#safety) · [Roadmap](#roadmap)
+## What you can do
 
-## What is this?
+- Chat with a local Ollama model, ask it to work in a scoped workspace, and review supported state-changing actions before they run.
+- Practice review and stop controls offline, without a model, token, or macOS permissions.
+- Dictate into an editable draft in supported browsers or transcribe locally from the macOS terminal. Dictation does not submit a task.
+- Preview a screen source locally in the browser. This does not send frames to the model or give it control of your Mac.
+- Use a separately paired iPhone companion over your private tailnet. Its app actions are allowlisted independently of the desktop.
 
-| Project | What it does |
-| --- | --- |
-| [OpenAI Skydive](https://openai.com/index/meet-skydive/) | OpenAI's proprietary Mac app experience with real-time voice, screen, and controls. |
-| [Open Skydive](https://github.com/Anil-matcha/open-skydive) | Independent MIT-licensed engine referenced at a fixed upstream commit. |
-| **Skydive Agent** | Wrapper with a mock-only upstream preview. Existing Mac Agent desktop, approvals, audit, health, MCP client, and iPhone/Tailscale companion stay separate. |
+## Quick start
 
-## Features
+Install Git, Python 3.12, and [Ollama](https://ollama.com/). Start Ollama locally, then run:
 
-- Real upstream planner and safety gate in Phase 1, tested against a synthetic JPEG and a mock destination. No cloud key, real screen capture, or native input.
-- Existing desktop chat with Ollama, scoped workspace tools, and approval-gated actions.
-- Separate iPhone companion using private Tailscale Serve, its own pairing token, allowlisted app operations, and health views.
-- Optional, default-off native single-window preview and configured MCP servers; no new permissions from the Phase 1 engine.
-- Linux CI exercises the pinned adapter. Native macOS permission behavior and Intel compatibility for upstream remain unverified.
+```sh
+git clone https://github.com/rriyansh/skydive-macagent.git
+cd skydive-macagent
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+ollama pull qwen3:4b
+./run.sh
+```
+
+Set a private `APP_TOKEN` and a dedicated `WORKSPACE` before running the launcher. Open [the local desk](http://127.0.0.1:8765/) or go straight to the [practice desk](http://127.0.0.1:8765/practice/). For phone pairing, model selection, and troubleshooting, see the [operational guide](docs/OPERATIONS.md).
 
 ## Architecture
 
 ```text
-Opt-in terminal preview
-  -> isolated pinned Open Skydive worker
-  -> fake provider + synthetic frame -> planner -> safety gate
-  -> mock input sink -> line-by-line verdicts, zero real input events
-
-Existing Mac desktop -> loopback API -> Ollama + approved tools + audit
-Paired iPhone -> private Tailscale Serve -> separate loopback companion
+Desktop desk → loopback API → Ollama + scoped tools → review + audit
+Paired iPhone → private Tailscale Serve → separate loopback companion
+Optional terminal adapter → pinned Open Skydive worker (off by default)
 ```
 
-[Detailed architecture](docs/ARCHITECTURE.md) · [Operational guide](docs/OPERATIONS.md)
+See [the architecture guide](docs/ARCHITECTURE.md) for trust boundaries and data flow.
 
-## Install
+## Optional Open Skydive integration
 
-For the local Phase 1 demo, use Git and Python 3.12. No macOS permissions are needed to exercise the mock path.
-
-```sh
-git clone https://github.com/rriyansh/skydive-macagent.git && cd skydive-macagent
-git clone https://github.com/Anil-matcha/open-skydive.git .skydive-upstream && git -C .skydive-upstream switch --detach e6b7af6dabd70ba81b14d096725f147a3d99dc8f
-python3.12 -m venv .venv-skydive && .venv-skydive/bin/python -m pip install -e ./.skydive-upstream
-```
-
-Already cloned under the previous name? In that checkout run
-`git remote set-url origin https://github.com/rriyansh/skydive-macagent.git`.
-GitHub redirects the old repository link; keep the old name unused to preserve the redirect.
-
-## Usage
+The pinned Open Skydive adapter is separate from Mac Agent's normal startup. Its offline demo uses synthetic input, an upstream planner, and a mock destination. It needs no API key or macOS permissions and sends no mouse or keyboard events.
 
 ```sh
-# Run the opt-in demo: rehearse "open Safari" without opening it.
+git clone https://github.com/Anil-matcha/open-skydive.git .skydive-upstream
+git -C .skydive-upstream switch --detach e6b7af6dabd70ba81b14d096725f147a3d99dc8f
+python3.12 -m venv .venv-skydive
+.venv-skydive/bin/python -m pip install -e ./.skydive-upstream
 SKYDIVE_ENGINE=dry_run OPENSKYDIVE_PROVIDER=fake: ./run.sh
+```
 
-# Inspect current adapter status without connecting to a provider.
-SKYDIVE_ENGINE=dry_run python3 -m app.engine.skydive_adapter --health
+The test suite exercises the pinned adapter on Linux. That does not verify this repository's native bridge, input permissions, or live control on Intel or Apple Silicon Macs.
 
-# Report the upstream platform and permissions (informational on Linux).
+### Inspect the adapter
+
+```sh
+SKYDIVE_ENGINE=dry_run python3.12 -m app.engine.skydive_adapter --health
 OPENSKYDIVE_PROVIDER=fake: OPENSKYDIVE_DECIDER=none .venv-skydive/bin/openskydive doctor --stt fake:
 ```
-
-With no Skydive flag, launchers continue to use the existing desktop and phone paths. See the [operational guide](docs/OPERATIONS.md) for setup and troubleshooting.
 
 ### Optional local terminal dictation
 
@@ -146,11 +137,7 @@ and Deny buttons. Resolve pending reviews before starting a new task, or select 
   workspace and supported tools. Keep approvals on. A screen preview does not
   grant system-wide mouse or keyboard control.
 
-The interface takes design cues from the live activity and owner review
-flows of [Open Skydive](https://valen-team.github.io/open-skydive/) and
-[OpenAI Skydive](https://openai.com/index/meet-skydive/). Browser screen previews are local-only; the agent cannot inspect their
-frames, take over the mouse, or type arbitrarily. It leaves the optional scoped native tools and the separate
-iPhone companion unchanged.
+The browser preview stays separate from the scoped native tools and the iPhone companion. It does not let the agent inspect frames or type and click freely.
 
 ### Readiness and model selection
 
@@ -246,7 +233,7 @@ The existing desktop can act as an MCP **client** for owner-configured tools whe
 4. **Phase 4:** Design and verify the upstream MCP bridge.
 5. **Phase 5:** Device testing for remote transport, hardening and release readiness.
 
-## MIT license (upstream)
+## Upstream license and attribution
 
 [Open Skydive is MIT-licensed](https://github.com/Anil-matcha/open-skydive/blob/e6b7af6dabd70ba81b14d096725f147a3d99dc8f/LICENSE).
 Copyright (c) 2026 Freefall contributors (original work) and Copyright (c) 2026 Open Skydive contributors.
