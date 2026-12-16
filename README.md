@@ -177,6 +177,7 @@ Set your own environment values outside Git; no config template is needed for th
 | Variable | Value or default |
 | --- | --- |
 | `SKYDIVE_ENGINE` | `off` by default. Set `dry_run` for the demo, or use `live` with the explicit local terminal flag for the fixed practice task. |
+| `SKYDIVE_PREVIEW` | `off` by default. `on` opts into the testable preview contract; no desktop route or native capture source is shipped at this pin. |
 | `SKYDIVE_UPSTREAM_DIR` | Defaults to the repository's `.skydive-upstream` checkout; only the pinned commit is accepted. |
 | `SKYDIVE_PYTHON` | Defaults to the repository's `.venv-skydive/bin/python`. |
 | `OPENSKYDIVE_PROVIDER` | Defaults to `fake:`. Both practice paths reject all cloud providers. |
@@ -234,6 +235,23 @@ The adapter starts **off**. Dry-run remains the only mode without explicit nativ
 
 [Security and reporting](SECURITY.md)
 
+### Phase 3 preview safety
+
+The permission gate can return `skydive_requires_screen_recording`,
+`skydive_requires_accessibility`, `skydive_requires_post_events`,
+`skydive_requires_input_monitoring`, or the aggregate
+`skydive_requires_permissions` when several checks are not verified.
+Preview checks screen recording and accessibility; it does not need
+Post Events, Input Monitoring, or Microphone. Live action modes still
+require their existing input permissions. Dry-run never asks for permissions.
+
+The Phase 3 contract refuses unverified or sensitive capture with
+`frame_capture_blocked`. At this upstream pin, app capture does not bind
+an exact approved window ID, so no production source or desktop preview
+endpoint is registered. Do not substitute the upstream app or full-display
+capture modes. The existing browser-only preview and iPhone transport are
+unchanged. [Native verification checklist](docs/verify-on-mac.md#phase-3-preview-checklist).
+
 ## MCP integration
 
 The existing desktop can act as an MCP **client** for owner-configured tools when explicitly enabled. [Read the transport boundaries](docs/ARCHITECTURE.md#optional-mcp) before configuring a server. There is no new inbound MCP listener, network exposure, or upstream MCP bridge in Phase 1.
@@ -242,7 +260,7 @@ The existing desktop can act as an MCP **client** for owner-configured tools whe
 
 1. **Phase 1:** Pinned engine adapter, fake provider, mock frames, non-actuating sink and Linux CI.
 2. **Phase 2:** Supervised TextEdit Drive practice. Native verification and broader modes are pending.
-3. **Phase 3:** Real-time preview integration and permission testing.
+3. **Phase 3:** Permission and mock-stream contracts behind a default-off flag. Live desktop capture and UI remain blocked on an exact-window upstream source; macOS verification is pending.
 4. **Phase 4:** Design and verify the upstream MCP bridge.
 5. **Phase 5:** Device testing for remote transport, hardening and release readiness.
 

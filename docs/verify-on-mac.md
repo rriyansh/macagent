@@ -43,7 +43,8 @@ check the document yourself. Keep permissions enabled only as long as needed.
 Run it again with the terminal left frontmost. It should refuse with
 `skydive_requires_textedit`; no input may be posted. Also test denied
 Input Monitoring in a separate attempt. The expected error is
-`skydive_requires_permissions`; never enable a permission silently.
+`skydive_requires_input_monitoring` when that is the only missing check;
+multiple unverified checks use `skydive_requires_permissions`.
 
 While the native worker is active, upstream's input monitor cancels the action
 on real user input and recognizes Esc-Esc. The single command may already have
@@ -57,3 +58,37 @@ interrupt and focus rejection were observed. Do not share raw audit logs,
 screenshots of other apps, keys, tokens, or document content. Until completed,
 native permissions, targeted Unicode delivery, and physical interrupt behavior
 are all **unverified** on a real Mac.
+
+## Phase 3 preview checklist
+
+**Native preview: UNVERIFIED on real Mac.** This branch does not register a
+desktop preview endpoint. The pinned client captures an app/process, not
+one exact window. Do not try to substitute raw app or full-screen capture.
+
+Before any future native test, run the signed pinned Swift client's
+`doctor` locally. Check Screen Recording, Accessibility, Post events, and
+Listen to input (Input Monitoring). Never grant microphone for this test.
+The preview itself needs only Screen Recording and Accessibility; the
+other two checks are for live action modes. Verify that leaving the flag off
+makes no Phase 3 request.
+
+When an exact-window source is available and reviewed:
+
+1. Use a single disposable FixtureApp window, with no sensitive apps or
+   documents visible. Approve exactly that window locally. No preview may
+   start without approval or persist after it is revoked or replaced.
+2. Confirm JPEG frames stay on loopback, fit within 1280×720, arrive at
+   1–5 fps when changing, and are not resent when unchanged. No raw pixels
+   should be stored or included in status or audit output.
+3. Withhold Screen Recording and then Accessibility separately. Each test
+   should return its matching typed permission error, send zero frames, and
+   not activate any alternate capture path. Dry-run must still work.
+4. Use the test fixture to simulate a secure or ambiguous window. Expect
+   `frame_capture_blocked` before capture. Do not open actual passwords,
+   banking pages, Keychain, or private content for a test.
+5. Disconnect the desktop stream during capture. Measure that the capture
+   source stops within 500 ms and no late frame is delivered. Check the
+   start/stop audit rows contain only bundle, FPS, frame count, byte count,
+   and duration. The mocked timing test is not evidence of native timing.
+
+Report OS/architecture, redacted doctor status, and test results only.
