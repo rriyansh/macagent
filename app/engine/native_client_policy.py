@@ -17,6 +17,7 @@ BUNDLE = re.compile(r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+){2,}", re.ASCII)
 WIRE_SHOW = frozenset({"say", "done", "wait", "inspect", "point", "circle", "arrow",
                        "highlight", "clear", "draw", "answer", "box", "label", "marker",
                        "underline", "ellipse", "note", "erase"})
+READ_ONLY = re.compile(r"\bread[ -]only\b|\bdo not (?:act|click|type)\b|\bno (?:clicks|typing|input)\b", re.I)
 SENSITIVE = re.compile(
     r"password|passcode|secret|credential|token|sensitive|wallet|keychain|login|sign\s*in|"
     r"send|share|publish|post|upload|delete|erase|remove|reset|pay|buy|purchase|checkout|"

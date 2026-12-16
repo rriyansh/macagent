@@ -45,7 +45,7 @@ and its digest. Keep the scratch window open and the Terminal interactive.
 ```sh
 SKYDIVE_ENGINE=live python3.12 -m app.engine.native_client \
   --mode guide --target ai.openskydive.fixture \
-  --client /path/to/openskydive-client --client-sha256 <sha256> \
+  --client /path/to/openskydive-client --client-sha256 YOUR_CLIENT_SHA256 \
   --task 'Show where the Search field is. Do not act.'
 ```
 
@@ -63,7 +63,7 @@ non-sensitive text you are comfortable having in shell history.
 ```sh
 SKYDIVE_ENGINE=live python3.12 -m app.engine.native_client \
   --mode background --target ai.openskydive.fixture \
-  --client /path/to/openskydive-client --client-sha256 <sha256> \
+  --client /path/to/openskydive-client --client-sha256 YOUR_CLIENT_SHA256 \
   --apply --allow-field Search --allow-text 'MacAgent test' \
   --task 'Type MacAgent test into the Search field without submitting it.'
 ```

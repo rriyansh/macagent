@@ -9,7 +9,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from .native_client_policy import NativePolicy, clean
+from .native_client_policy import NativePolicy, READ_ONLY, clean
 from .skydive_adapter import PIN, SkydiveAdapter, SkydiveError
 
 
@@ -83,6 +83,8 @@ def main() -> int:
             raise SkydiveError("skydive_native_invalid_task")
         if args.mode != "guide" and not args.apply:
             raise SkydiveError("skydive_native_action_requires_apply")
+        if args.apply and READ_ONLY.search(args.task):
+            raise SkydiveError("skydive_native_read_only_conflict_use_guide")
         if args.apply and (not sys.stdin.isatty() or not sys.stdout.isatty()):
             raise SkydiveError("skydive_live_not_confirmed")
         policy = NativePolicy(args.mode, args.target, args.apply, args.allow_button, args.allow_field, args.allow_text)

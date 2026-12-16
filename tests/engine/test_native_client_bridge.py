@@ -7,7 +7,7 @@ from types import SimpleNamespace as Obj
 import pytest
 
 from app.engine import native_client_worker as worker
-from app.engine.native_client import required_permissions
+from app.engine.native_client import main, required_permissions
 from app.engine.native_client_policy import NativePolicy, private_cli
 
 APP = "ai.openskydive.fixture"
@@ -177,3 +177,14 @@ def test_real_pinned_brain_loopback_with_mock_native_subprocess(tmp_path):
         env={"PATH": os.defpath, "HOME": str(tmp_path)}, capture_output=True, text=True,
     )
     assert result.returncode == 0, (result.stdout, result.stderr)
+
+
+def test_read_only_task_cannot_arm_background(monkeypatch, capsys):
+    import sys
+    monkeypatch.setattr(sys, "argv", [
+        "native_client", "--mode", "background", "--target", APP,
+        "--client", "/not/run", "--client-sha256", "ignored", "--apply",
+        "--allow-button", "Search", "--task", "Read-only task. Do not click.",
+    ])
+    assert main() == 2
+    assert "skydive_native_read_only_conflict_use_guide" in capsys.readouterr().err
