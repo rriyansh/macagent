@@ -17,6 +17,8 @@ import unicodedata
 from dotenv import load_dotenv
 import httpx
 
+from .desktop_input import InputError, interactive as control_input
+
 
 class VoiceError(Exception):
     """An actionable error safe to show in the terminal."""
@@ -177,13 +179,19 @@ def session(client: httpx.Client, route: Route) -> None:
     print(f"Mac Agent terminal · {route.name} · {route.model}")
     if route.hosted:
         print("Hosted trial. Only submit public or synthetic material. Audio stays local.")
-    print("Type a question, /voice to speak, /screen to select a region, or /quit.")
+    print("Type a question, /voice to speak, /screen to select a region, /control for local input, or /quit.")
     while True:
         try:
             prompt = input("Mac Agent > ").strip()
             if prompt == "/quit":
                 return
             if not prompt:
+                continue
+            if prompt == "/control":
+                print('Example: /control type textedit "Hello" (see the run guide).')
+                continue
+            if prompt.startswith("/control "):
+                print(control_input(prompt.removeprefix("/control ")))
                 continue
             is_screen = prompt == "/screen"
             if prompt == "/voice":
@@ -204,7 +212,7 @@ def session(client: httpx.Client, route: Route) -> None:
         except (EOFError, KeyboardInterrupt):
             print("\nSession closed.")
             return
-        except VoiceError as exc:
+        except (VoiceError, InputError) as exc:
             print(str(exc), file=sys.stderr)
 
 

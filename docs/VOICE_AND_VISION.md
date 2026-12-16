@@ -1,8 +1,8 @@
 # Mac Agent: terminal voice and vision
 
 Run on your Mac. The terminal mode starts no web server and exposes no port.
-It answers and provides guidance; it does not control the mouse, keyboard,
-other apps, or run commands on your behalf. The separate phone companion
+Model replies only answer and provide guidance. If you want to send a local
+input directly, use the separate [supervised mouse and keyboard commands](MOUSE_AND_KEYBOARD.md). The separate phone companion
 and the optional browser desk remain available.
 
 [OpenAI Skydive](https://openai.com/index/meet-skydive/) combines continuous

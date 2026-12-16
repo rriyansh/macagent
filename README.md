@@ -30,8 +30,9 @@ Maintained by [Reyansh Dixit](https://github.com/rriyansh), with related project
 Use speech input, spoken replies, or ask about one selected part of the screen.
 See the [voice setup, privacy limits, and verification guide](docs/VOICE_AND_VISION.md).
 The optional browser desk is still available with `./run.sh desktop`; the phone
-companion is unchanged. Terminal mode answers and guides; it does not click,
-type, or execute instructions it sees on screen.
+companion is unchanged. The model answers and guides but cannot run input actions. For opt-in,
+one-action-at-a-time control in Finder, Notes, or TextEdit, see the
+[mouse and keyboard guide](docs/MOUSE_AND_KEYBOARD.md).
 
 ## Optional browser desk: quickstart & run commands
 
