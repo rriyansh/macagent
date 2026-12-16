@@ -92,7 +92,15 @@ Set your own environment values outside Git; no config template is needed for th
 
 Phase 1 dry-run requests none. For any future native integration, check **Screen Recording** for capture, **Accessibility** for app inspection/control, and **Input Monitoring** for key and pointer interruption using upstream doctor. [Upstream lists macOS 14+ and Apple Silicon](https://github.com/Anil-matcha/open-skydive#install). Do not infer Intel support from a passing Linux test. See the [real Mac verification checklist](docs/verify-on-mac.md).
 
-## Live mode (Phase 2)
+## Open Skydive native client bridge
+
+The [native client guide](docs/native-client.md) covers Guide, Background and
+supervised Drive through a pinned Swift subprocess and isolated local IPC.
+It is separate from the fixed TextEdit practice path below. The bridge
+is default-off and has not been verified on a real Mac yet. Upstream test
+results do not count as native verification of this bridge.
+
+## Fixed TextEdit practice (Phase 2)
 
 **Experimental; requires macOS verification.** The local terminal command below
 allows one fixed typing exercise in an explicitly focused, disposable TextEdit
@@ -106,8 +114,8 @@ Check the [macOS prerequisites, walkthrough and no-input checks](docs/verify-on-
 before running it. The only input destination is the guarded TextEdit PID; the
 worker refuses unsupported targets without switching apps. In the pinned upstream,
 Background (targeted app execution without taking the pointer) and Guide (overlays
-without acting) need the upstream macOS app client. This terminal integration
-refuses those modes with typed errors. It does not expose native control through
+without acting) need the upstream macOS app client. The fixed TextEdit practice entry point
+refuses those modes with typed errors; use the separate native client bridge above. It does not expose native control through
 MCP, the phone, or the desktop API.
 
 ## Safety
