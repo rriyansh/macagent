@@ -407,6 +407,86 @@ async def confirm(body: ConfirmIn) -> dict[str, str]:
     return {"message": await resolve_confirmation(body.id, body.approve)}
 
 
+class VoiceIn(BaseModel):
+    session_id: str = Field(min_length=1, max_length=64)
+    task_id: str | None = Field(default=None, min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    transcript: str = Field(min_length=1, max_length=4000)
+    is_final: bool = True
+
+
+@app.post("/api/voice", dependencies=[Depends(require_auth)])
+async def voice_input(body: VoiceIn) -> StreamingResponse:
+    """Unified endpoint for voice input (partial or final). Switches to text mode on final."""
+    if not settings.skydive_voice:
+        return JSONResponse({"ok": False, "error": "skydive_voice_disabled"}, status_code=403)
+
+    session = sessions.get(body.session_id)
+    control = None
+    key = None
+    if body.task_id is not None:
+        _prune_desktop_runs()
+        key = (body.session_id, body.task_id)
+        if key in _desktop_runs:
+            raise HTTPException(409, "Task ID already exists")
+        if len(_desktop_runs) >= 256:
+            raise HTTPException(503, "Too many desktop tasks")
+        control = _desktop_runs[key] = DesktopRun()
+
+    def sse(event: dict[str, Any]) -> str:
+        return f"data: {json.dumps(event)}\n\n"
+
+    async def stream() -> AsyncIterator[str]:
+        token = CURRENT_DESKTOP_RUN.set(control)
+        awaiting_approval = False
+        try:
+            if control is not None:
+                yield sse({"type": "task_accepted", "task_id": body.task_id})
+            if run_lock.locked():
+                yield sse({"type": "status", "text": "waiting for previous task..."})
+            async with task_permit(run_lock, control) as granted:
+                if granted:
+                    # Inject voice transcript as user message
+                    gen = agent.run(session, body.transcript)
+                    try:
+                        async for event in gen:
+                            if control is not None and control.stop.is_set():
+                                break
+                            try:
+                                disconnected = await request.is_disconnected()
+                            except Exception:
+                                disconnected = False
+                            if disconnected:
+                                break
+                            if control is not None and control.stop.is_set():
+                                break
+                            if event["type"] in {"confirm", "awaiting_approval"}:
+                                awaiting_approval = True
+                            if event["type"] in {"final", "error"} and control is not None:
+                                control.finished_at = time.monotonic()
+                                if not awaiting_approval and key is not None:
+                                    _desktop_runs.pop(key, None)
+                            yield sse(event)
+                            if event["type"] in {"final", "error"}:
+                                yield sse({"type": "run_completed", "run_id": event["run_id"],
+                                           "outcome": "awaiting_approval" if awaiting_approval and event["type"] == "final" else event["type"]})
+                    finally:
+                        await gen.aclose()
+            if control is not None and control.stop.is_set():
+                yield sse({"type": "task_stopped", "task_id": body.task_id})
+            yield sse({"type": "done"})
+        finally:
+            CURRENT_DESKTOP_RUN.reset(token)
+            if control is not None and key is not None:
+                keep_review = awaiting_approval and control.finished_at is not None and not control.stop.is_set()
+                if not keep_review:
+                    invalidate_run_reviews(control)
+                    _desktop_runs.pop(key, None)
+
+    return StreamingResponse(
+        stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+    )
+
+
 @app.get("/api/token", dependencies=[Depends(require_auth)])
 async def get_token(request: Request) -> dict[str, object]:
     """Return masked token info; refresh=true regenerates and returns full token."""

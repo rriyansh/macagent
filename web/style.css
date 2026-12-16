@@ -116,3 +116,35 @@ code{font-size:.9em}
 #screenVideo { display: block; width: 100%; max-height: 15rem; margin-top: .6rem; object-fit: contain; border-radius: .55rem; background: #0a0a0a; }
 #screenVideo.hidden { display: none; }
 #voiceLanguage { padding: .35em; }
+
+.voice-toggle {
+  display: flex;
+  gap: 4px;
+  margin-top: 8px;
+  padding: 4px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.toggle-btn {
+  flex: 1;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: 6px;
+  background: transparent;
+  border: none;
+  color: var(--muted);
+}
+.toggle-btn:hover:not(:disabled) {
+  background: var(--surface-3);
+  color: var(--ink);
+}
+.toggle-btn.active {
+  background: var(--ink);
+  color: var(--surface);
+}
+.toggle-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

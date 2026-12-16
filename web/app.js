@@ -13,6 +13,7 @@
     token: localStorage.getItem('token') || '',
     sid: localStorage.getItem('sid') || uid(),
     history: [], pending: 0, active: null, reviewRun: null, connected: false, checking: false, resetting: false,
+    voiceMode: true,
   };
   localStorage.setItem('sid', S.sid);
 
@@ -574,6 +575,35 @@
     return stop;
   }
 
+  function initVoiceTextToggle() {
+    const voiceBtn = $('#voiceMode');
+    const textBtn = $('#textMode');
+    if (!voiceBtn || !textBtn) return;
+
+    const updateUI = () => {
+      voiceBtn.classList.toggle('active', S.voiceMode);
+      textBtn.classList.toggle('active', !S.voiceMode);
+      voiceBtn.setAttribute('aria-pressed', S.voiceMode);
+      textBtn.setAttribute('aria-pressed', !S.voiceMode);
+    };
+
+    voiceBtn.onclick = () => {
+      if (S.voiceMode) return;
+      S.voiceMode = true;
+      updateUI();
+      addEvent('Switched to voice input');
+    };
+
+    textBtn.onclick = () => {
+      if (!S.voiceMode) return;
+      S.voiceMode = false;
+      updateUI();
+      addEvent('Switched to text input');
+    };
+
+    updateUI();
+  }
+
   $('#loginform').addEventListener('submit', (e) => {
     e.preventDefault();
     if (S.checking) return;
@@ -617,6 +647,7 @@
 
   const cancelVoice = initVoice();
   const closeScreenPreview = initScreenPreview();
+  initVoiceTextToggle();
   window.addEventListener?.('pagehide', () => {
     cancelVoice();
     closeScreenPreview();
