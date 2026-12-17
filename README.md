@@ -284,7 +284,7 @@ No all-app control, provider retention guarantee, or speed parity is claimed.
 | S16 | shipped, mocked-test verified, unverified on real Mac | Global shortcut registered via listener (default Control+Space) calling session start. Flag: SKYDIVE_GLOBAL_SHORTCUT. |
 | S17 | shipped, mocked-test verified, unverified on real Mac | Floating panel: NSPanel helper (floating level, top-center, draggable, minimise without stopping) via native subprocess contract; stop/pause forwarded to session controller. Flag: SKYDIVE_FLOATING_PANEL. |
 | S18 | shipped, mocked-test verified, unverified on real Mac | Custom instructions (per-user text field injected into planner, stored locally). Flag: SKYDIVE_CUSTOM_INSTRUCTIONS. |
-| S19 | contract-only, needs wiring | Usage meter (local counter of session seconds/actions, soft pause at %, notices at 10/25/50/75/90). Flag: SKYDIVE_USAGE_METER. |
+| S19 | shipped, runtime-verified on Linux mocks, unverified on real Mac | Usage meter called per action and per second from SessionController/loop; soft pause at configured % pauses session + audit row. Flag: SKYDIVE_USAGE_METER. |
 | S20 | shipped, tested, unverified on real Mac | No-retention assertion: session baseline scan of capture/audio temp dirs, working directory and registered writer paths; new/modified media fails with media_retention_detected. Flag: SKYDIVE_NO_RETENTION. |
 | S21 | contract-only, needs wiring | Guide and Act modes (Guide draws/explains, Act executes after approval). Flag: SKYDIVE_GUIDE_ACT. |
 | S22 | contract-only, needs wiring | Latency measurement (first-frame, first-action, frame drops, action-to-next-frame, 100 samples). Flag: SKYDIVE_LATENCY. |

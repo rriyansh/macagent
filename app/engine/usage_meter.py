@@ -40,10 +40,12 @@ CONFIG_FILE = CONFIG_DIR / "usage_meter.json"
 
 
 class UsageMeter:
-    def __init__(self, session_id: str, config: UsageConfig | None = None):
+    def __init__(self, session_id: str, config: UsageConfig | None = None,
+                 clock=None):
         self.session_id = session_id
         self.config = config or DEFAULT_CONFIG
-        self.state = UsageState()
+        self._clock = clock or time.monotonic
+        self.state = UsageState(session_start=self._clock())
 
     def record_action(self) -> list[int]:
         """Record an action, return list of notice thresholds crossed."""
@@ -52,7 +54,7 @@ class UsageMeter:
 
     def update_time(self) -> list[int]:
         """Update session time, return list of notice thresholds crossed."""
-        now = time.monotonic()
+        now = self._clock()
         self.state.session_seconds = int(now - self.state.session_start)
         return self._check_notices()
 
@@ -87,7 +89,7 @@ class UsageMeter:
         return max(time_pct, action_pct)
 
     def reset_session(self) -> None:
-        self.state = UsageState()
+        self.state = UsageState(session_start=self._clock())
 
     def to_dict(self) -> dict:
         return {

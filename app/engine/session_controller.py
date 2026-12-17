@@ -13,8 +13,10 @@ import os
 from typing import Awaitable, Callable
 
 from . import (confirm_countdown, floating_panel, minimize_not_stop,
-               permission_matrix, safety_block)
+               permission_matrix, safety_block, usage_meter)
 from .confirm_countdown import ConfirmationCountdown, is_dangerous_action
+from .. import audit
+from ..native.backend import NativeError
 
 Dispatch = Callable[[str, dict], Awaitable[object]]
 
@@ -26,7 +28,8 @@ def action_category(action: str, args: dict) -> str:
 
 class SessionController:
     def __init__(self, session_id: str, dispatch: Dispatch, *,
-                 countdown_duration: float = 3.0):
+                 countdown_duration: float = 3.0,
+                 usage_config=None, clock=None):
         self.session_id = session_id
         self._dispatch = dispatch
         self.mode = "act"
@@ -37,6 +40,26 @@ class SessionController:
         self._panel_manager = floating_panel.PanelManager(session_id)
         self._panel_sender = None
         self._visibility = minimize_not_stop.PanelVisibilityManager(session_id)
+        self.usage = usage_meter.UsageMeter(session_id, usage_config, clock=clock)
+        self.paused = False
+
+    def tick_usage(self) -> list[int]:
+        """S19: called once per second of session time by the loop."""
+        if not usage_meter.enabled():
+            return []
+        notices = self.usage.update_time()
+        self._apply_soft_pause()
+        return notices
+
+    def _apply_soft_pause(self) -> None:
+        if self.usage.is_paused() and not self.paused:
+            self.paused = True
+            self.events.append("usage_soft_pause")
+            try:
+                audit.record("usage_soft_pause", {"session": self.session_id},
+                             "low", True, 0, "desktop", run_id=self.session_id)
+            except OSError:
+                pass
 
     def attach_panel(self, sender=None) -> None:
         self._panel_sender = sender
@@ -76,6 +99,12 @@ class SessionController:
     async def dispatch_action(self, action: str, args: dict | None = None):
         """Approval wrapper: dangerous actions wait out the countdown."""
         args = dict(args or {})
+        if usage_meter.enabled():
+            if self.paused:
+                raise NativeError("usage_soft_pause",
+                                  "Session soft-paused by usage meter")
+            self.usage.record_action()
+            self._apply_soft_pause()
         # S14: EVERY action type passes the safety block pre-dispatch,
         # before approval/countdown; blocked raises + audit row.
         await safety_block.enforce_safety(action, args, self.session_id)
