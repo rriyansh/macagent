@@ -4,7 +4,6 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from enum import Enum
-from typing import Callable, Awaitable
 
 from ..native.backend import NativeError
 
@@ -20,13 +19,17 @@ class Mode(str, Enum):
 
 @dataclass(frozen=True)
 class GuideAction:
+    """A Guide-mode explanation; it never executes anything."""
+
     description: str
-    overlay_shapes: list[dict] = None  # Shapes to draw on overlay
+    overlay_shapes: list[dict] | None = None  # Shapes to draw on overlay
     wait_for_user: bool = True
 
 
 @dataclass(frozen=True)
 class ActAction:
+    """A pending Act-mode action awaiting the approval gate."""
+
     action: str
     args: dict
     requires_approval: bool = True
@@ -51,6 +54,7 @@ class GuideActController:
         return action
 
     async def act(self, action: str, args: dict, requires_approval: bool = True) -> ActAction:
+        """Queue an action for approval; queuing never executes it."""
         if not enabled():
             raise NativeError("skydive_guide_act_disabled")
         if self.mode != Mode.ACT:
@@ -58,6 +62,16 @@ class GuideActController:
         act_action = ActAction(action, args, requires_approval)
         self.pending_act = act_action
         return act_action
+
+    def approve_pending_act(self) -> ActAction | None:
+        """Release the pending action through the approval gate, once."""
+        pending, self.pending_act = self.pending_act, None
+        return pending
+
+    def reject_pending_act(self) -> ActAction | None:
+        """Discard the pending action without executing it."""
+        pending, self.pending_act = self.pending_act, None
+        return pending
 
 
 # Registry for session controllers

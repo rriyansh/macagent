@@ -76,6 +76,20 @@ class GuideActControllerTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsInstance(action, ActAction)
         self.assertEqual(action.action, "mouse_click")
 
+    async def test_approval_gate_releases_pending_act_once(self):
+        controller = GuideActController("test")
+        controller.set_mode(Mode.ACT)
+        action = await controller.act("mouse_click", {"x": 1, "y": 2})
+        self.assertIs(controller.approve_pending_act(), action)
+        self.assertIsNone(controller.approve_pending_act())
+
+    async def test_reject_pending_act_discards_it(self):
+        controller = GuideActController("test")
+        controller.set_mode(Mode.ACT)
+        await controller.act("mouse_click", {"x": 1, "y": 2})
+        self.assertIsNotNone(controller.reject_pending_act())
+        self.assertIsNone(controller.pending_act)
+
     async def test_disabled_raises(self):
         with patch.dict("os.environ", {"SKYDIVE_GUIDE_ACT": "off"}):
             controller = GuideActController("test")
