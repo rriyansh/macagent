@@ -129,3 +129,29 @@ class PanelManagerTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PanelControllerTests(unittest.TestCase):
+    def test_show_minimize_and_actions_forwarded(self):
+        from unittest.mock import patch as mpatch
+        from app.engine.floating_panel import (
+            NS_FLOATING_WINDOW_LEVEL, PanelController, PanelManager, PanelState)
+        sent, actions = [], []
+        with mpatch.dict("os.environ", {"SKYDIVE_FLOATING_PANEL": "on"}):
+            manager = PanelManager("s1")
+            manager.create_panel()
+            ctl = PanelController(manager, sender=sent.append,
+                                  on_stop=lambda: actions.append("stop"),
+                                  on_pause=lambda: actions.append("pause"))
+            ctl.show()
+            ctl.minimize()
+            ctl.handle_action("pause")
+            ctl.handle_action("stop")
+        self.assertEqual(sent[0]["cmd"], "show")
+        self.assertEqual(sent[0]["panel"]["position"], "top_center")
+        self.assertEqual(sent[0]["panel"]["level"], NS_FLOATING_WINDOW_LEVEL)
+        self.assertEqual(sent[0]["panel"]["actions"], ["stop", "pause"])
+        self.assertTrue(sent[0]["panel"]["draggable"])
+        self.assertEqual(sent[1]["cmd"], "minimize")
+        self.assertEqual(manager.get_panel().state, PanelState.MINIMIZED)
+        self.assertEqual(actions, ["pause", "stop"])

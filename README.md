@@ -282,7 +282,7 @@ No all-app control, provider retention guarantee, or speed parity is claimed.
 | S14 | DONE | Real-time safety block (pre-dispatch policy, action_blocked_by_safety error). Flag: SKYDIVE_SAFETY_BLOCK. |
 | S15 | DONE | Permission matrix in UI (Screen Recording, Accessibility, Post events, Input Monitoring, Microphone) with typed errors and how-to-grant hints. Flag: SKYDIVE_PERMISSION_MATRIX. |
 | S16 | DONE | Global configurable shortcut (default Control+Space, documented and tested). Flag: SKYDIVE_GLOBAL_SHORTCUT. |
-| S17 | DONE | Floating panel (top-center, draggable to corners, minimizable, browser mirror). Flag: SKYDIVE_FLOATING_PANEL. |
+| S17 | shipped, mocked-test verified, unverified on real Mac | Floating panel: NSPanel helper (floating level, top-center, draggable, minimise without stopping) via native subprocess contract; stop/pause forwarded to session controller. Flag: SKYDIVE_FLOATING_PANEL. |
 | S18 | DONE | Custom instructions (per-user text field injected into planner, stored locally). Flag: SKYDIVE_CUSTOM_INSTRUCTIONS. |
 | S19 | DONE | Usage meter (local counter of session seconds/actions, soft pause at %, notices at 10/25/50/75/90). Flag: SKYDIVE_USAGE_METER. |
 | S20 | shipped, tested, unverified on real Mac | No-retention assertion: session baseline scan of capture/audio temp dirs, working directory and registered writer paths; new/modified media fails with media_retention_detected. Flag: SKYDIVE_NO_RETENTION. |

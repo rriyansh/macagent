@@ -1,7 +1,10 @@
 """Floating panel - top-center, draggable, minimizable, browser mirror."""
 from __future__ import annotations
 
+import json
 import os
+import subprocess
+import sys
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Optional
@@ -97,6 +100,53 @@ class PanelManager:
     def destroy(self) -> None:
         self.panel = None
 
+
+
+NS_FLOATING_WINDOW_LEVEL = 3
+
+
+class PanelController:
+    """Forwards panel state to the native NSPanel helper subprocess and
+    routes stop/pause actions back to the session controller callbacks."""
+
+    def __init__(self, manager: "PanelManager", sender=None,
+                 on_stop=None, on_pause=None):
+        self.manager = manager
+        self._sender = sender or self._subprocess_send
+        self.on_stop = on_stop
+        self.on_pause = on_pause
+        self._proc = None
+
+    def _subprocess_send(self, msg: dict) -> None:
+        if self._proc is None or self._proc.poll() is not None:
+            self._proc = subprocess.Popen(
+                [sys.executable, "-m", "app.native.panel_helper"],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        self._proc.stdin.write(json.dumps(msg) + "\n")
+        self._proc.stdin.flush()
+
+    def _panel_msg(self, cmd: str) -> dict:
+        panel = self.manager.get_panel()
+        data = panel.to_dict() if panel else {}
+        data.update({"position": PanelPosition.TOP_CENTER.value,
+                     "level": NS_FLOATING_WINDOW_LEVEL,
+                     "draggable": True, "minimizable": True,
+                     "actions": ["stop", "pause"]})
+        return {"cmd": cmd, "panel": data}
+
+    def show(self) -> None:
+        self._sender(self._panel_msg("show"))
+
+    def minimize(self) -> None:
+        # Minimise without stopping: state only, no stop callback.
+        self.manager.update_state(PanelState.MINIMIZED)
+        self._sender(self._panel_msg("minimize"))
+
+    def handle_action(self, action: str) -> None:
+        if action == "stop" and self.on_stop:
+            self.on_stop()
+        elif action == "pause" and self.on_pause:
+            self.on_pause()
 
 # Registry for session panels
 _panels: dict[str, PanelManager] = {}
