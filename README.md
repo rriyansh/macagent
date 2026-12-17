@@ -278,7 +278,7 @@ No all-app control, provider retention guarantee, or speed parity is claimed.
 | S10 | shipped, mocked-test verified, unverified on real Mac | Unified Stop wired to a real key listener: two Esc presses within 1s call session stop (pynput, injectable for tests). Flag: SKYDIVE_UNIFIED_STOP. |
 | S11 | contract-only, needs wiring | Minimise does not stop (X on panel doesn't end task, visible running state). Flag: SKYDIVE_MINIMIZE_NOT_STOP. |
 | S12 | shipped, mocked-test verified, unverified on real Mac | Takeover pause (physical input pauses agent, input priority gate); dispatch target check refuses input when focus moved to an unapproved window. Flag: SKYDIVE_TAKEOVER. |
-| S13 | contract-only, needs wiring | Confirmation countdown (3s cancellable for send/post/pay/delete/overwrite/submit/credentials). Flag: SKYDIVE_CONFIRM_COUNTDOWN. |
+| S13 | shipped, runtime-verified on Linux mocks, unverified on real Mac | Confirmation countdown wired into SessionController approval wrapper: 3s cancellable before send/post/pay/delete/overwrite/submit/credentials; cancel dispatches nothing. Flag: SKYDIVE_CONFIRM_COUNTDOWN. |
 | S14 | contract-only, needs wiring | Real-time safety block (pre-dispatch policy, action_blocked_by_safety error). Flag: SKYDIVE_SAFETY_BLOCK. |
 | S15 | contract-only, needs wiring | Permission matrix in UI (Screen Recording, Accessibility, Post events, Input Monitoring, Microphone) with typed errors and how-to-grant hints. Flag: SKYDIVE_PERMISSION_MATRIX. |
 | S16 | shipped, mocked-test verified, unverified on real Mac | Global shortcut registered via listener (default Control+Space) calling session start. Flag: SKYDIVE_GLOBAL_SHORTCUT. |
