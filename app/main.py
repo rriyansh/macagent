@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from contextlib import suppress
+from contextlib import asynccontextmanager, suppress
 import heapq
 import hmac
 import json
@@ -109,8 +109,6 @@ async def _reaper() -> None:
         await BROWSER.close_if_idle()
 
 
-app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-
 _reaper_task: asyncio.Task | None = None
 _warm_task: asyncio.Task | None = None
 _warm_result = WarmResult("not_run")
@@ -135,7 +133,6 @@ async def _background_warm() -> None:
         raise
 
 
-@app.on_event("startup")
 async def _startup() -> None:
     global _reaper_task, _warm_task, _warm_result
     if settings.bind_host not in {"127.0.0.1", "::1", "localhost"}:
@@ -149,7 +146,6 @@ async def _startup() -> None:
     _warm_task = asyncio.create_task(_background_warm()) if settings.ollama_warmup else None
 
 
-@app.on_event("shutdown")
 async def _shutdown() -> None:
     for task in (_warm_task, _reaper_task):
         if task:
@@ -159,6 +155,19 @@ async def _shutdown() -> None:
     await BROWSER.close()
     if settings.enable_mcp:
         await mcp_bridge.shutdown()
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    """Run startup checks/tasks, then shut them down cleanly."""
+    await _startup()
+    try:
+        yield
+    finally:
+        await _shutdown()
+
+
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=_lifespan)
 
 
 @app.middleware("http")
