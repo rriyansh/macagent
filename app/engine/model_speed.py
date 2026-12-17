@@ -83,3 +83,26 @@ if __name__ == "__main__":
     print("Tiers:")
     for t, c in TIERS.items():
         print(f"  {t.value}: {c}")
+
+# Smallest completion budget the provider accepts for a chat completion.
+MIN_MAX_TOKENS = 16
+
+
+def apply_tier_to_request(base_timeout_s: float, base_max_tokens: int,
+                          tier: ModelTier | None = None,
+                          device_id: str = "default") -> dict:
+    """Map the selected tier onto a provider request (S9 wiring).
+
+    Default keeps the caller's timeout/max_tokens and reasoning budget.
+    Fastest halves the timeout, drops max_tokens to the provider minimum
+    and disables the reasoning token budget.
+    """
+    if tier is None:
+        tier = load_tier(device_id)
+    if tier is ModelTier.FASTEST:
+        return {"timeout_s": base_timeout_s / 2,
+                "max_tokens": MIN_MAX_TOKENS,
+                "reasoning_enabled": False}
+    return {"timeout_s": base_timeout_s,
+            "max_tokens": base_max_tokens,
+            "reasoning_enabled": True}

@@ -80,3 +80,33 @@ class ModelTierPersistenceTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TierWiringTests(unittest.IsolatedAsyncioTestCase):
+    async def test_fastest_changes_provider_request_and_default_restores(self):
+        from unittest.mock import AsyncMock, MagicMock, patch as mpatch
+        from app.engine.model_speed import ModelTier, MIN_MAX_TOKENS
+        from app.llm import OllamaClient
+        client = OllamaClient()
+        resp = MagicMock(status_code=200)
+        resp.json.return_value = {"message": {"content": "ok"}}
+        client._http = MagicMock()
+        client._http.post = AsyncMock(return_value=resp)
+        with mpatch("app.llm.apply_tier_to_request",
+                    side_effect=lambda t, m: __import__(
+                        "app.engine.model_speed", fromlist=["x"]
+                    ).apply_tier_to_request(t, m, ModelTier.FASTEST)):
+            await client.complete("hi", "sys", max_tokens=300)
+        kwargs = client._http.post.call_args.kwargs
+        self.assertEqual(kwargs["json"]["options"]["num_predict"], MIN_MAX_TOKENS)
+        self.assertEqual(kwargs["json"]["think"], False)
+        self.assertEqual(kwargs["timeout"].read, 150.0)
+        with mpatch("app.llm.apply_tier_to_request",
+                    side_effect=lambda t, m: __import__(
+                        "app.engine.model_speed", fromlist=["x"]
+                    ).apply_tier_to_request(t, m, ModelTier.DEFAULT)):
+            await client.complete("hi", "sys", max_tokens=300)
+        kwargs = client._http.post.call_args.kwargs
+        self.assertEqual(kwargs["json"]["options"]["num_predict"], 300)
+        self.assertNotIn("think", kwargs["json"])
+        self.assertEqual(kwargs["timeout"].read, 300.0)

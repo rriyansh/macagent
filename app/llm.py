@@ -7,6 +7,7 @@ from typing import Any, AsyncIterator
 import httpx
 
 from .config import settings
+from .engine.model_speed import apply_tier_to_request
 
 
 class OllamaError(RuntimeError):
@@ -58,6 +59,10 @@ class OllamaClient:
         )
         self._native = True
 
+    def tier_request(self, base_max_tokens: int) -> dict[str, Any]:
+        # S9: read current tier per request; flag off -> Default (unchanged).
+        return apply_tier_to_request(300.0, base_max_tokens)
+
     def generation_options(self, num_predict: int | None = None) -> dict[str, Any]:
         ctx = snap_ctx_bucket(settings.num_ctx)
         return {
@@ -82,17 +87,21 @@ class OllamaClient:
         model: str | None = None,
     ) -> AsyncIterator[dict[str, Any]]:
         model = model or settings.model
+        tier = self.tier_request(settings.num_predict)
         payload: dict[str, Any] = {
             "model": model,
             "messages": messages,
             "stream": True,
             "keep_alive": self.keep_alive(),
-            "options": self.generation_options(),
+            "options": self.generation_options(tier["max_tokens"]),
         }
+        if not tier["reasoning_enabled"]:
+            payload["think"] = False  # disable reasoning token budget
         if tools:
             payload["tools"] = tools
         try:
-            async with self._http.stream("POST", "/api/chat", json=payload) as resp:
+            async with self._http.stream("POST", "/api/chat", json=payload,
+                                         timeout=httpx.Timeout(10.0, read=tier["timeout_s"])) as resp:
                 if resp.status_code != 200:
                     raise OllamaError((await resp.aread()).decode(errors="replace")[:300])
                 async for line in resp.aiter_lines():
@@ -109,6 +118,7 @@ class OllamaClient:
         self, prompt: str, system: str, max_tokens: int = 300, model: str | None = None
     ) -> str:
         model = model or settings.model
+        tier = self.tier_request(max_tokens)
         payload = {
             "model": model,
             "messages": [
@@ -117,10 +127,13 @@ class OllamaClient:
             ],
             "stream": False,
             "keep_alive": self.keep_alive(),
-            "options": self.generation_options(max_tokens),
+            "options": self.generation_options(tier["max_tokens"]),
         }
+        if not tier["reasoning_enabled"]:
+            payload["think"] = False
         try:
-            resp = await self._http.post("/api/chat", json=payload)
+            resp = await self._http.post("/api/chat", json=payload,
+                                         timeout=httpx.Timeout(10.0, read=tier["timeout_s"]))
         except httpx.ConnectError as exc:
             raise OllamaError(f"Ollama is not reachable at {settings.ollama_base_url}") from exc
         if resp.status_code != 200:

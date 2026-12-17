@@ -274,7 +274,7 @@ No all-app control, provider retention guarantee, or speed parity is claimed.
 | S6 | shipped, mocked-test verified, unverified on real Mac | Overlay styling (color, background, size) sent with every draw command; per-device persistence. Flag: SKYDIVE_OVERLAY. |
 | S7 | shipped, mocked-test verified, unverified on real Mac | Overlay clear: per-item remove and clear-all send remove/clear commands to the renderer. Flag: SKYDIVE_OVERLAY. |
 | S8 | DONE | Action speed profiles (Deliberate/Balanced/Fast) with per-device persistence. Flag: SKYDIVE_ACTION_SPEED. |
-| S9 | DONE | Model speed tiers (Default/Fastest) with provider timeout and max_tokens. Flag: SKYDIVE_MODEL_SPEED. |
+| S9 | shipped, mocked-test verified, unverified on real Mac | Model speed tiers wired into provider calls: Fastest halves timeout, lowers max_tokens to provider minimum, disables reasoning budget (think=false); Default unchanged. Flag: SKYDIVE_MODEL_SPEED. |
 | S10 | DONE | Unified Stop lifecycle (on-screen Stop, Esc twice in 1s, launch shortcut). Flag: SKYDIVE_UNIFIED_STOP. |
 | S11 | DONE | Minimise does not stop (X on panel doesn't end task, visible running state). Flag: SKYDIVE_MINIMIZE_NOT_STOP. |
 | S12 | shipped, mocked-test verified, unverified on real Mac | Takeover pause (physical input pauses agent, input priority gate); dispatch target check refuses input when focus moved to an unapproved window. Flag: SKYDIVE_TAKEOVER. |
