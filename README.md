@@ -269,7 +269,7 @@ No all-app control, provider retention guarantee, or speed parity is claimed.
 | S1 | DONE | Continuous live screen video with change-gated frames 1-5 fps, 1280x720, JPEG 60, single window, 500ms stop on disconnect, denylist. Flag: SKYDIVE_LIVE_CAPTURE. |
 | S2 | DONE | Voice streaming with partial transcripts, barge-in, local STT only. Flag: SKYDIVE_VOICE. |
 | S3 | DONE | Voice/text switch mid-session via unified endpoint and UI toggle. |
-| S4 | DONE | Broad mouse/keyboard actions (move, click, drag, scroll, type, key press, combo, wait, open app, focus window) with per-action approval and denylist. Flag: SKYDIVE_INPUT. |
+| S4 | shipped, mocked-test verified, unverified on real Mac | Broad mouse/keyboard actions; native dispatch now checks focused-window target (input_target_mismatch + audit), protected/secure fields (input_protected_field) and approval token (input_approval_missing) before type/key/click/drag/scroll. Flag: SKYDIVE_INPUT. |
 | S5 | DONE | Overlay drawing (circle, arrow, rectangle, freehand, text, flowchart shapes) with browser canvas mirror. Flag: SKYDIVE_OVERLAY. |
 | S6 | DONE | Overlay styling (color, background, size) with per-device persistence. |
 | S7 | DONE | Overlay clear (per-item X on hover, clear-all command). |
@@ -277,7 +277,7 @@ No all-app control, provider retention guarantee, or speed parity is claimed.
 | S9 | DONE | Model speed tiers (Default/Fastest) with provider timeout and max_tokens. Flag: SKYDIVE_MODEL_SPEED. |
 | S10 | DONE | Unified Stop lifecycle (on-screen Stop, Esc twice in 1s, launch shortcut). Flag: SKYDIVE_UNIFIED_STOP. |
 | S11 | DONE | Minimise does not stop (X on panel doesn't end task, visible running state). Flag: SKYDIVE_MINIMIZE_NOT_STOP. |
-| S12 | DONE | Takeover pause (physical input pauses agent, input priority gate). Flag: SKYDIVE_TAKEOVER. |
+| S12 | shipped, mocked-test verified, unverified on real Mac | Takeover pause (physical input pauses agent, input priority gate); dispatch target check refuses input when focus moved to an unapproved window. Flag: SKYDIVE_TAKEOVER. |
 | S13 | DONE | Confirmation countdown (3s cancellable for send/post/pay/delete/overwrite/submit/credentials). Flag: SKYDIVE_CONFIRM_COUNTDOWN. |
 | S14 | DONE | Real-time safety block (pre-dispatch policy, action_blocked_by_safety error). Flag: SKYDIVE_SAFETY_BLOCK. |
 | S15 | DONE | Permission matrix in UI (Screen Recording, Accessibility, Post events, Input Monitoring, Microphone) with typed errors and how-to-grant hints. Flag: SKYDIVE_PERMISSION_MATRIX. |

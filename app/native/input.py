@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Protocol
 
+from .. import audit
 from ..native.backend import NativeError
 from ..native import get_backend
 from ..tools.base import Tool, prop
@@ -73,34 +74,35 @@ class InputBackend(Protocol):
 
 
 class MockInputBackend:
+    # Unguarded test double: accepts and records guard kwargs, never refuses.
     def __init__(self):
         self.calls = []
 
-    async def mouse_move(self, x: int, y: int, duration_ms: int = 500) -> InputResult:
+    async def mouse_move(self, x: int, y: int, duration_ms: int = 500, **guard_kwargs) -> InputResult:
         self.calls.append(("mouse_move", x, y, duration_ms))
         return InputResult(True, "mouse_move", f"moved to ({x}, {y}) in {duration_ms}ms")
 
-    async def mouse_click(self, x: int, y: int, button: MouseButton = MouseButton.LEFT, count: int = 1) -> InputResult:
+    async def mouse_click(self, x: int, y: int, button: MouseButton = MouseButton.LEFT, count: int = 1, **guard_kwargs) -> InputResult:
         self.calls.append(("mouse_click", x, y, button.value, count))
         return InputResult(True, "mouse_click", f"{button.value} click at ({x}, {y}) x{count}")
 
-    async def mouse_drag(self, x1: int, y1: int, x2: int, y2: int, duration_ms: int = 500) -> InputResult:
+    async def mouse_drag(self, x1: int, y1: int, x2: int, y2: int, duration_ms: int = 500, **guard_kwargs) -> InputResult:
         self.calls.append(("mouse_drag", x1, y1, x2, y2, duration_ms))
         return InputResult(True, "mouse_drag", f"dragged from ({x1}, {y1}) to ({x2}, {y2}) in {duration_ms}ms")
 
-    async def mouse_scroll(self, x: int, y: int, dx: int, dy: int) -> InputResult:
+    async def mouse_scroll(self, x: int, y: int, dx: int, dy: int, **guard_kwargs) -> InputResult:
         self.calls.append(("mouse_scroll", x, y, dx, dy))
         return InputResult(True, "mouse_scroll", f"scrolled at ({x}, {y}) by ({dx}, {dy})")
 
-    async def key_type(self, text: str, delay_ms: int = 50) -> InputResult:
+    async def key_type(self, text: str, delay_ms: int = 50, **guard_kwargs) -> InputResult:
         self.calls.append(("key_type", text, delay_ms))
         return InputResult(True, "key_type", f"typed {len(text)} chars")
 
-    async def key_press(self, key: str, action: KeyAction = KeyAction.PRESS) -> InputResult:
+    async def key_press(self, key: str, action: KeyAction = KeyAction.PRESS, **guard_kwargs) -> InputResult:
         self.calls.append(("key_press", key, action.value))
         return InputResult(True, "key_press", f"{action.value} {key}")
 
-    async def key_combo(self, keys: str) -> InputResult:
+    async def key_combo(self, keys: str, **guard_kwargs) -> InputResult:
         self.calls.append(("key_combo", keys))
         return InputResult(True, "key_combo", f"combo: {keys}")
 
@@ -118,26 +120,105 @@ class MockInputBackend:
         return InputResult(True, "focus_window", f"focused window {window_id}")
 
 
+
+@dataclass(frozen=True)
+class FocusedTarget:
+    """Currently focused window/element as reported by the macOS backend."""
+    bundle_id: str
+    window_id: int | None = None
+    role: str = ""
+    subrole: str = ""
+    secure: bool = False  # AXSecureTextField attribute
+
+
+# Password managers, Keychain, Privacy & Security, banking: never type here.
+PROTECTED_BUNDLES = {
+    "com.apple.Passwords", "com.apple.keychainaccess", "com.apple.KeychainAccess",
+    "com.apple.systempreferences", "com.apple.SystemPreferences",
+    "com.apple.SecurityAgent", "com.apple.authd", "com.apple.ActivityMonitor",
+    "com.1password.1password", "com.agilebits.onepassword7",
+    "com.bitwarden.desktop", "com.lastpass.LastPass", "com.dashlane.dashlanephonefinal",
+    "org.keepassxc.keepassxc",
+}
+_PROTECTED_HINTS = ("bank", "keychain", "password", "1password", "bitwarden")
+
+
+def _is_protected(target: FocusedTarget) -> bool:
+    if target.secure or "secure" in target.role.lower() or "secure" in target.subrole.lower():
+        return True
+    bundle = target.bundle_id
+    return bundle in PROTECTED_BUNDLES or any(h in bundle.lower() for h in _PROTECTED_HINTS)
+
+
+def _probe_focused_target() -> FocusedTarget:
+    """Resolve frontmost bundle/window and focused element role via System Events.
+
+    Unverified on real Mac (no macOS runner here); mocked in tests.
+    """
+    script = (
+        'tell application "System Events"\n'
+        ' set p to first process whose frontmost is true\n'
+        ' set bid to bundle identifier of p\n'
+        ' set wid to 0\n'
+        ' try\n  set wid to id of front window of p\n end try\n'
+        ' set r to ""\n'
+        ' try\n  set r to role of focused UI element of p\n end try\n'
+        ' return bid & "|" & wid & "|" & r\nend tell')
+    out = subprocess.run(["osascript", "-e", script], capture_output=True,
+                         text=True, timeout=5)
+    if out.returncode != 0:
+        raise NativeError("input_target_mismatch", "Focused window unresolvable")
+    parts = out.stdout.strip().split("|")
+    bundle = parts[0] if parts else ""
+    window_id = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else None
+    role = parts[2] if len(parts) > 2 else ""
+    return FocusedTarget(bundle, window_id, role=role,
+                         secure="secure" in role.lower())
+
 class MacOSInputBackend:
-    def __init__(self):
+    def __init__(self, probe=None, require_guard: bool = True):
         self.backend = None
+        # probe: callable returning FocusedTarget (mocked in tests).
+        self._probe = probe or _probe_focused_target
+        # The real backend defends itself: dispatch without an approved
+        # target + approval token is refused. Mock backend is unguarded.
+        self.require_guard = require_guard
+
+    def _guard(self, action, approved_bundle=None, approved_window_id=None,
+               approval_token=None):
+        if not self.require_guard and approved_bundle is None and not approval_token:
+            return
+        target = self._probe()
+        if approved_bundle is not None and (
+                target.bundle_id != approved_bundle
+                or (approved_window_id is not None
+                    and target.window_id != approved_window_id)):
+            try:
+                audit.record("input_target_mismatch",
+                             {"action": action, "approved": approved_bundle},
+                             "high", False, 0, "desktop")
+            except OSError:
+                pass
+            raise NativeError("input_target_mismatch",
+                              f"Focused {target.bundle_id} != approved {approved_bundle}")
+        if _is_protected(target):
+            raise NativeError("input_protected_field",
+                              "Focused element is a secure/protected field")
+        if not approval_token:
+            raise NativeError("input_approval_missing",
+                              "Dispatch requires an approval token")
 
     def _ensure_backend(self):
         if self.backend is None:
             self.backend = get_backend()
 
     def _check_denylist(self, bundle_id: str) -> None:
-        denylist = {
-            "com.apple.Passwords", "com.apple.keychainaccess",
-            "com.apple.systempreferences", "com.apple.SystemPreferences",
-            "com.apple.ActivityMonitor", "com.apple.KeychainAccess",
-            "com.apple.SecurityAgent", "com.apple.authd",
-        }
-        if bundle_id in denylist:
+        if _is_protected(FocusedTarget(bundle_id)):
             raise NativeError("skydive_input_denied", "Action blocked: target is on denylist")
 
-    async def mouse_move(self, x: int, y: int, duration_ms: int = 500) -> InputResult:
+    async def mouse_move(self, x: int, y: int, duration_ms: int = 500, approved_bundle=None, approved_window_id=None, approval_token=None) -> InputResult:
         self._ensure_backend()
+        self._guard("mouse_move", approved_bundle, approved_window_id, approval_token)
         # Use CGEvent to move mouse
         script = f'''
         tell application "System Events"
@@ -149,8 +230,9 @@ class MacOSInputBackend:
             raise NativeError("skydive_input_failed", result.stderr)
         return InputResult(True, "mouse_move", f"moved to ({x}, {y}) in {duration_ms}ms")
 
-    async def mouse_click(self, x: int, y: int, button: MouseButton = MouseButton.LEFT, count: int = 1) -> InputResult:
+    async def mouse_click(self, x: int, y: int, button: MouseButton = MouseButton.LEFT, count: int = 1, approved_bundle=None, approved_window_id=None, approval_token=None) -> InputResult:
         self._ensure_backend()
+        self._guard("mouse_click", approved_bundle, approved_window_id, approval_token)
         btn_map = {"left": "left", "right": "right", "middle": "middle"}
         btn = btn_map.get(button.value, "left")
         script = f'''
@@ -165,8 +247,9 @@ class MacOSInputBackend:
             raise NativeError("skydive_input_failed", result.stderr)
         return InputResult(True, "mouse_click", f"{button.value} click at ({x}, {y}) x{count}")
 
-    async def mouse_drag(self, x1: int, y1: int, x2: int, y2: int, duration_ms: int = 500) -> InputResult:
+    async def mouse_drag(self, x1: int, y1: int, x2: int, y2: int, duration_ms: int = 500, approved_bundle=None, approved_window_id=None, approval_token=None) -> InputResult:
         self._ensure_backend()
+        self._guard("mouse_drag", approved_bundle, approved_window_id, approval_token)
         script = f'''
         tell application "System Events"
             set startPos to {{{x1}, {y1}}}
@@ -187,8 +270,9 @@ class MacOSInputBackend:
                 raise NativeError("skydive_input_failed", result.stderr)
         return InputResult(True, "mouse_drag", f"dragged from ({x1}, {y1}) to ({x2}, {y2}) in {duration_ms}ms")
 
-    async def mouse_scroll(self, x: int, y: int, dx: int, dy: int) -> InputResult:
+    async def mouse_scroll(self, x: int, y: int, dx: int, dy: int, approved_bundle=None, approved_window_id=None, approval_token=None) -> InputResult:
         self._ensure_backend()
+        self._guard("mouse_scroll", approved_bundle, approved_window_id, approval_token)
         script = f'''
         tell application "System Events"
             set mouse location to {{{x}, {y}}}
@@ -201,8 +285,9 @@ class MacOSInputBackend:
             raise NativeError("skydive_input_failed", result.stderr)
         return InputResult(True, "mouse_scroll", f"scrolled at ({x}, {y}) by ({dx}, {dy})")
 
-    async def key_type(self, text: str, delay_ms: int = 50) -> InputResult:
+    async def key_type(self, text: str, delay_ms: int = 50, approved_bundle=None, approved_window_id=None, approval_token=None) -> InputResult:
         self._ensure_backend()
+        self._guard("key_type", approved_bundle, approved_window_id, approval_token)
         escaped = _escape_applescript_text(text)
         script = f'''
         tell application "System Events"
@@ -214,8 +299,9 @@ class MacOSInputBackend:
             raise NativeError("skydive_input_failed", result.stderr)
         return InputResult(True, "key_type", f"typed {len(text)} chars")
 
-    async def key_press(self, key: str, action: KeyAction = KeyAction.PRESS) -> InputResult:
+    async def key_press(self, key: str, action: KeyAction = KeyAction.PRESS, approved_bundle=None, approved_window_id=None, approval_token=None) -> InputResult:
         self._ensure_backend()
+        self._guard("key_press", approved_bundle, approved_window_id, approval_token)
         key_map = {
             "enter": "return", "escape": "escape", "tab": "tab",
             "space": "space", "up": "up arrow", "down": "down arrow",
@@ -240,8 +326,9 @@ class MacOSInputBackend:
         }
         return codes.get(key, 0)
 
-    async def key_combo(self, keys: str) -> InputResult:
+    async def key_combo(self, keys: str, approved_bundle=None, approved_window_id=None, approval_token=None) -> InputResult:
         self._ensure_backend()
+        self._guard("key_combo", approved_bundle, approved_window_id, approval_token)
         key_list = [k.strip() for k in keys.split(",") if k.strip()]
         key_map = {
             "cmd": "command down", "command": "command down",

@@ -219,3 +219,48 @@ class InputValidationTests(unittest.TestCase):
         self.assertEqual(_escape_applescript_text('a"b\\c'), 'a\\"b\\\\c')
         with self.assertRaisesRegex(NativeError, "skydive_input_denied"):
             _escape_applescript_text("line1\nline2")
+
+
+class InputGuardTests(unittest.IsolatedAsyncioTestCase):
+    """FIX2: native layer defends itself (mocked macOS probe)."""
+
+    def _backend(self, target):
+        from app.native.input import FocusedTarget  # noqa
+        backend = MacOSInputBackend(probe=lambda: target)
+        backend._ensure_backend = lambda: None
+        return backend
+
+    async def test_matching_target_with_token_dispatches(self):
+        from unittest.mock import MagicMock, patch as mpatch
+        from app.native.input import FocusedTarget
+        backend = self._backend(FocusedTarget("com.apple.TextEdit", 7, role="AXTextArea"))
+        ok = MagicMock(returncode=0, stdout="", stderr="")
+        with mpatch("app.native.input.subprocess.run", return_value=ok):
+            result = await backend.key_type(
+                "hi", approved_bundle="com.apple.TextEdit",
+                approved_window_id=7, approval_token="tok")
+        self.assertTrue(result.ok)
+
+    async def test_mismatched_window_refuses_with_audit(self):
+        from unittest.mock import patch as mpatch
+        from app.native.input import FocusedTarget
+        backend = self._backend(FocusedTarget("com.apple.Safari", 9, role="AXTextField"))
+        with mpatch("app.native.input.audit.record") as record:
+            with self.assertRaisesRegex(NativeError, "input_target_mismatch"):
+                await backend.key_type("hi", approved_bundle="com.apple.TextEdit",
+                                       approval_token="tok")
+        record.assert_called_once()
+
+    async def test_secure_field_refuses(self):
+        from app.native.input import FocusedTarget
+        backend = self._backend(FocusedTarget(
+            "com.apple.TextEdit", 7, role="AXSecureTextField", secure=True))
+        with self.assertRaisesRegex(NativeError, "input_protected_field"):
+            await backend.key_type("hi", approved_bundle="com.apple.TextEdit",
+                                   approval_token="tok")
+
+    async def test_missing_token_refuses(self):
+        from app.native.input import FocusedTarget
+        backend = self._backend(FocusedTarget("com.apple.TextEdit", 7, role="AXTextArea"))
+        with self.assertRaisesRegex(NativeError, "input_approval_missing"):
+            await backend.key_type("hi", approved_bundle="com.apple.TextEdit")
