@@ -275,13 +275,13 @@ No all-app control, provider retention guarantee, or speed parity is claimed.
 | S7 | shipped, mocked-test verified, unverified on real Mac | Overlay clear: per-item remove and clear-all send remove/clear commands to the renderer. Flag: SKYDIVE_OVERLAY. |
 | S8 | shipped, mocked-test verified, unverified on real Mac | Action speed profiles wired into dispatch timing: mouse-move duration, typing delay and wait-between-actions from the selected profile, re-read per action. Flag: SKYDIVE_ACTION_SPEED. |
 | S9 | shipped, mocked-test verified, unverified on real Mac | Model speed tiers wired into provider calls: Fastest halves timeout, lowers max_tokens to provider minimum, disables reasoning budget (think=false); Default unchanged. Flag: SKYDIVE_MODEL_SPEED. |
-| S10 | DONE | Unified Stop lifecycle (on-screen Stop, Esc twice in 1s, launch shortcut). Flag: SKYDIVE_UNIFIED_STOP. |
+| S10 | shipped, mocked-test verified, unverified on real Mac | Unified Stop wired to a real key listener: two Esc presses within 1s call session stop (pynput, injectable for tests). Flag: SKYDIVE_UNIFIED_STOP. |
 | S11 | DONE | Minimise does not stop (X on panel doesn't end task, visible running state). Flag: SKYDIVE_MINIMIZE_NOT_STOP. |
 | S12 | shipped, mocked-test verified, unverified on real Mac | Takeover pause (physical input pauses agent, input priority gate); dispatch target check refuses input when focus moved to an unapproved window. Flag: SKYDIVE_TAKEOVER. |
 | S13 | DONE | Confirmation countdown (3s cancellable for send/post/pay/delete/overwrite/submit/credentials). Flag: SKYDIVE_CONFIRM_COUNTDOWN. |
 | S14 | DONE | Real-time safety block (pre-dispatch policy, action_blocked_by_safety error). Flag: SKYDIVE_SAFETY_BLOCK. |
 | S15 | DONE | Permission matrix in UI (Screen Recording, Accessibility, Post events, Input Monitoring, Microphone) with typed errors and how-to-grant hints. Flag: SKYDIVE_PERMISSION_MATRIX. |
-| S16 | DONE | Global configurable shortcut (default Control+Space, documented and tested). Flag: SKYDIVE_GLOBAL_SHORTCUT. |
+| S16 | shipped, mocked-test verified, unverified on real Mac | Global shortcut registered via listener (default Control+Space) calling session start. Flag: SKYDIVE_GLOBAL_SHORTCUT. |
 | S17 | shipped, mocked-test verified, unverified on real Mac | Floating panel: NSPanel helper (floating level, top-center, draggable, minimise without stopping) via native subprocess contract; stop/pause forwarded to session controller. Flag: SKYDIVE_FLOATING_PANEL. |
 | S18 | DONE | Custom instructions (per-user text field injected into planner, stored locally). Flag: SKYDIVE_CUSTOM_INSTRUCTIONS. |
 | S19 | DONE | Usage meter (local counter of session seconds/actions, soft pause at %, notices at 10/25/50/75/90). Flag: SKYDIVE_USAGE_METER. |

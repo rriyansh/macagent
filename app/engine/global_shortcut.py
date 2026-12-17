@@ -71,3 +71,42 @@ if __name__ == "__main__":
     print(f"Shortcut: {sc.to_string()}")
     sc2 = ShortcutConfig.from_string("Cmd+Shift+Space")
     print(f"Parsed: {sc2.modifiers}+{sc2.key}")
+
+
+class GlobalShortcutListener:
+    """Registers the configured shortcut (default Control+Space) to start
+    the session. pynput GlobalHotKeys when available; injectable factory
+    for mocked tests. Registration actually starts the listener."""
+
+    def __init__(self, on_start, config: ShortcutConfig | None = None,
+                 listener_factory=None):
+        self.on_start = on_start
+        self.config = config or load_shortcut()
+        self._factory = listener_factory
+        self._listener = None
+        self.start_calls = 0
+
+    def hotkey_string(self) -> str:
+        mods = "+".join(f"<{m.lower()}>" for m in self.config.modifiers)
+        key = self.config.key.lower()
+        key = f"<{key}>" if len(key) > 1 else key
+        return f"{mods}+{key}" if mods else key
+
+    def _fire(self) -> None:
+        self.start_calls += 1
+        self.on_start()
+
+    def start(self):
+        hotkeys = {self.hotkey_string(): self._fire}
+        if self._factory is not None:
+            self._listener = self._factory(hotkeys)
+        else:
+            from pynput import keyboard  # optional; macOS Input Monitoring
+            self._listener = keyboard.GlobalHotKeys(hotkeys)
+        self._listener.start()
+        return self._listener
+
+    def stop(self) -> None:
+        if self._listener is not None:
+            self._listener.stop()
+            self._listener = None

@@ -68,3 +68,20 @@ class ShortcutPersistenceTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GlobalShortcutListenerTests(unittest.TestCase):
+    def test_control_space_registers_and_fires_start(self):
+        from app.engine.global_shortcut import GlobalShortcutListener
+        starts, captured = [], {}
+        class FakeHotKeys:
+            def __init__(self, hotkeys): captured.update(hotkeys)
+            def start(self): captured["__started__"] = True
+            def stop(self): pass
+        listener = GlobalShortcutListener(lambda: starts.append(1),
+                                          listener_factory=FakeHotKeys)
+        listener.start()
+        self.assertTrue(captured["__started__"])
+        self.assertIn("<control>+<space>", captured)
+        captured["<control>+<space>"]()
+        self.assertEqual(starts, [1])

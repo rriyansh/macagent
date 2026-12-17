@@ -81,3 +81,39 @@ class StopManagerTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DoubleEscListenerTests(unittest.TestCase):
+    def _listener(self, now):
+        from unittest.mock import patch as mpatch
+        from app.engine.unified_stop import DoubleEscListener, StopManager
+        self._ctx = mpatch.dict("os.environ", {"SKYDIVE_UNIFIED_STOP": "on"})
+        self._ctx.__enter__()
+        self.addCleanup(self._ctx.__exit__, None, None, None)
+        mgr = StopManager("s1")
+        stops = []
+        mgr.register_callback(lambda: stops.append(1))
+        captured = {}
+        class FakeListener:
+            def __init__(self, on_press): captured["on_press"] = on_press
+            def start(self): captured["started"] = True
+            def stop(self): pass
+        listener = DoubleEscListener(mgr, listener_factory=FakeListener,
+                                     clock=lambda: now[0])
+        listener.start()
+        self.assertTrue(captured["started"])
+        return listener, captured["on_press"], stops
+
+    def test_two_esc_within_one_second_stops_once(self):
+        now = [10.0]
+        listener, press, stops = self._listener(now)
+        press("Key.esc"); now[0] += 0.5; press("Key.esc")
+        self.assertEqual(listener.stop_calls, 1)
+        self.assertEqual(len(stops), 1)
+
+    def test_two_esc_outside_one_second_does_not_stop(self):
+        now = [10.0]
+        listener, press, stops = self._listener(now)
+        press("Key.esc"); now[0] += 1.5; press("Key.esc")
+        self.assertEqual(listener.stop_calls, 0)
+        self.assertEqual(stops, [])
