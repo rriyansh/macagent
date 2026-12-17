@@ -270,9 +270,9 @@ No all-app control, provider retention guarantee, or speed parity is claimed.
 | S2 | DONE | Voice streaming with partial transcripts, barge-in, local STT only. Flag: SKYDIVE_VOICE. |
 | S3 | DONE | Voice/text switch mid-session via unified endpoint and UI toggle. |
 | S4 | shipped, mocked-test verified, unverified on real Mac | Broad mouse/keyboard actions; native dispatch now checks focused-window target (input_target_mismatch + audit), protected/secure fields (input_protected_field) and approval token (input_approval_missing) before type/key/click/drag/scroll. Flag: SKYDIVE_INPUT. |
-| S5 | DONE | Overlay drawing (circle, arrow, rectangle, freehand, text, flowchart shapes) with browser canvas mirror. Flag: SKYDIVE_OVERLAY. |
-| S6 | DONE | Overlay styling (color, background, size) with per-device persistence. |
-| S7 | DONE | Overlay clear (per-item X on hover, clear-all command). |
+| S5 | shipped, mocked-test verified, unverified on real Mac | Overlay drawing forwarded to native NSWindow helper subprocess (pinned upstream has no overlay API); browser canvas mirror. Flag: SKYDIVE_OVERLAY. |
+| S6 | shipped, mocked-test verified, unverified on real Mac | Overlay styling (color, background, size) sent with every draw command; per-device persistence. Flag: SKYDIVE_OVERLAY. |
+| S7 | shipped, mocked-test verified, unverified on real Mac | Overlay clear: per-item remove and clear-all send remove/clear commands to the renderer. Flag: SKYDIVE_OVERLAY. |
 | S8 | DONE | Action speed profiles (Deliberate/Balanced/Fast) with per-device persistence. Flag: SKYDIVE_ACTION_SPEED. |
 | S9 | DONE | Model speed tiers (Default/Fastest) with provider timeout and max_tokens. Flag: SKYDIVE_MODEL_SPEED. |
 | S10 | DONE | Unified Stop lifecycle (on-screen Stop, Esc twice in 1s, launch shortcut). Flag: SKYDIVE_UNIFIED_STOP. |

@@ -1,7 +1,10 @@
 """Overlay drawing - circles, arrows, rectangles, freehand, text, flowchart shapes."""
 from __future__ import annotations
 
+import json
 import os
+import subprocess
+import sys
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Optional
@@ -49,25 +52,84 @@ class OverlayStyle:
     font_size: float = 14.0
 
 
+
+def shape_to_dict(shape: Shape) -> dict:
+    return {"id": shape.id, "type": shape.type.value, "x": shape.x, "y": shape.y,
+            "width": shape.width, "height": shape.height, "color": shape.color,
+            "bg_color": shape.bg_color, "stroke_width": shape.stroke_width,
+            "text": shape.text, "font_size": shape.font_size,
+            "points": [list(pt) for pt in shape.points]}
+
+
+def style_to_dict(style: OverlayStyle) -> dict:
+    return {"color": style.color, "bg_color": style.bg_color,
+            "stroke_width": style.stroke_width, "font_size": style.font_size}
+
+
+class OverlayRenderer:
+    """Forwards draw/clear to the native overlay helper subprocess.
+
+    ``sender`` is injectable for mocked tests; by default each command is
+    one JSON line to ``python -m app.native.overlay_helper`` (the native
+    client subprocess contract). The pinned upstream exposes no callable
+    overlay API, hence the local NSWindow helper.
+    """
+
+    def __init__(self, sender=None, target_window: int | None = None):
+        self._sender = sender or self._subprocess_send
+        self.target_window = target_window
+        self._proc = None
+
+    def _subprocess_send(self, msg: dict) -> None:
+        if self._proc is None or self._proc.poll() is not None:
+            self._proc = subprocess.Popen(
+                [sys.executable, "-m", "app.native.overlay_helper"],
+                stdin=subprocess.PIPE, text=True)
+        self._proc.stdin.write(json.dumps(msg) + "\n")
+        self._proc.stdin.flush()
+
+    def draw(self, shape: Shape, style: OverlayStyle,
+             target_window: int | None = None) -> None:
+        self._sender({"cmd": "draw", "shape": shape_to_dict(shape),
+                      "style": style_to_dict(style),
+                      "target_window": target_window or self.target_window})
+
+    def remove(self, shape_id: str) -> None:
+        self._sender({"cmd": "remove", "shape_id": shape_id})
+
+    def clear(self) -> None:
+        self._sender({"cmd": "clear"})
+
 class OverlayManager:
-    def __init__(self, session_id: str):
+    def __init__(self, session_id: str, renderer: OverlayRenderer | None = None,
+                 target_window: int | None = None):
         self.session_id = session_id
         self.shapes: dict[str, Shape] = {}
         self.style = OverlayStyle()
+        self.renderer = renderer
+        self.target_window = target_window
 
     def add_shape(self, shape: Shape) -> Shape:
         self.shapes[shape.id] = shape
+        if enabled():
+            renderer = self.renderer or OverlayRenderer(target_window=self.target_window)
+            renderer.draw(shape, self.style, self.target_window)
         return shape
 
     def remove_shape(self, shape_id: str) -> bool:
         if shape_id in self.shapes:
             del self.shapes[shape_id]
+            if enabled() and self.renderer:
+                self.renderer.remove(shape_id)
             return True
         return False
 
     def clear_all(self) -> int:
         count = len(self.shapes)
         self.shapes.clear()
+        if enabled():
+            renderer = self.renderer or OverlayRenderer(target_window=self.target_window)
+            renderer.clear()
         return count
 
     def get_shapes(self) -> list[Shape]:

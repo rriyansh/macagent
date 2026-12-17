@@ -133,3 +133,22 @@ class OverlayManagerTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OverlayRendererTests(unittest.TestCase):
+    def test_draw_forwarded_with_shape_style_window_and_clear(self):
+        from unittest.mock import patch as mpatch
+        from app.engine.overlay import OverlayManager, OverlayRenderer, create_circle
+        sent = []
+        with mpatch.dict("os.environ", {"SKYDIVE_OVERLAY": "on"}):
+            mgr = OverlayManager("s1", renderer=OverlayRenderer(sender=sent.append),
+                                 target_window=42)
+            mgr.add_shape(create_circle(100, 100, 50, color="#00FF00"))
+            mgr.clear_all()
+        draw = sent[0]
+        self.assertEqual(draw["cmd"], "draw")
+        self.assertEqual(draw["shape"]["type"], "circle")
+        self.assertEqual(draw["shape"]["color"], "#00FF00")
+        self.assertEqual(draw["style"]["color"], "#FF0000")
+        self.assertEqual(draw["target_window"], 42)
+        self.assertEqual(sent[1], {"cmd": "clear"})
