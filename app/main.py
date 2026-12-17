@@ -30,6 +30,8 @@ async def _noop_dispatch(action, args):  # pragma: no cover - matrix only
     return None
 
 permission_controller = _SessionController("startup", _noop_dispatch)
+from .onboarding import OnboardingFlow as _OnboardingFlow, OnboardingError as _OnboardingError
+onboarding_flow = _OnboardingFlow()
 
 WEB = ROOT / "web"
 agent = Agent()
@@ -243,6 +245,62 @@ class ConfirmIn(BaseModel):
 class CommandIn(BaseModel):
     command: str = Field(min_length=1, max_length=4000)
     session_id: str = Field(min_length=1, max_length=64)
+
+
+
+class OnboardingIn(BaseModel):
+    name: str = ""
+    enabled: bool = False
+    mode: str = ""
+    provider: str = ""
+    api_key: str = ""
+    base_url: str = "http://localhost:11434"
+    model: str = ""
+
+
+@app.get("/api/onboarding/state", dependencies=[Depends(require_auth)])
+async def onboarding_state() -> dict[str, object]:
+    return onboarding_flow.ui_state()
+
+
+@app.post("/api/onboarding/permission", dependencies=[Depends(require_auth)])
+async def onboarding_permission(body: OnboardingIn) -> dict[str, object]:
+    try:
+        return onboarding_flow.request_permission(body.name)
+    except _OnboardingError as exc:
+        return {"error": exc.code, "message": str(exc)}
+
+
+@app.post("/api/onboarding/microphone", dependencies=[Depends(require_auth)])
+async def onboarding_microphone(body: OnboardingIn) -> dict[str, object]:
+    return onboarding_flow.set_microphone_enabled(body.enabled)
+
+
+@app.get("/api/onboarding/codex", dependencies=[Depends(require_auth)])
+async def onboarding_codex() -> dict[str, object]:
+    return onboarding_flow.codex_status()
+
+
+@app.post("/api/onboarding/local/models", dependencies=[Depends(require_auth)])
+async def onboarding_local_models(body: OnboardingIn) -> dict[str, object]:
+    try:
+        return {"models": onboarding_flow.fetch_local_models(body.base_url)}
+    except _OnboardingError as exc:
+        return {"error": exc.code, "message": str(exc), "models": []}
+
+
+@app.post("/api/onboarding/connect", dependencies=[Depends(require_auth)])
+async def onboarding_connect(body: OnboardingIn) -> dict[str, object]:
+    try:
+        if body.mode == "chatgpt_plan":
+            return onboarding_flow.connect_chatgpt_plan()
+        if body.mode == "api_key":
+            return onboarding_flow.connect_api_key(body.provider, body.api_key, body.model)
+        if body.mode == "local":
+            return onboarding_flow.connect_local(body.base_url, body.model)
+        return {"error": "unknown_mode"}
+    except _OnboardingError as exc:
+        return {"error": exc.code, "message": str(exc), "connected": False}
 
 
 @app.get("/api/permissions/matrix", dependencies=[Depends(require_auth)])
