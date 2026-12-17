@@ -264,3 +264,31 @@ class InputGuardTests(unittest.IsolatedAsyncioTestCase):
         backend = self._backend(FocusedTarget("com.apple.TextEdit", 7, role="AXTextArea"))
         with self.assertRaisesRegex(NativeError, "input_approval_missing"):
             await backend.key_type("hi", approved_bundle="com.apple.TextEdit")
+
+
+class ActionProfileTimingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_profile_timing_and_switch(self):
+        from unittest.mock import patch as mpatch
+        from app.engine.action_speed import SpeedProfile, PROFILES
+        sleeps = []
+        now = [100.0]
+        async def fake_sleep(seconds):
+            sleeps.append(seconds)
+            now[0] += seconds
+        backend = MockInputBackend(sleep=fake_sleep, clock=lambda: now[0])
+        with mpatch.dict("os.environ", {"SKYDIVE_ACTION_SPEED": "on"}), \
+             mpatch("app.engine.action_speed.load_profile",
+                    return_value=SpeedProfile.DELIBERATE):
+            await backend.mouse_move(1, 2)
+            await backend.key_type("hi")
+        deliberate = PROFILES[SpeedProfile.DELIBERATE]
+        self.assertEqual(backend.calls[0][3], deliberate.mouse_move_duration_ms)
+        self.assertEqual(backend.calls[1][2], deliberate.typing_delay_ms)
+        self.assertEqual(sleeps, [deliberate.wait_between_actions_ms / 1000])
+        with mpatch.dict("os.environ", {"SKYDIVE_ACTION_SPEED": "on"}), \
+             mpatch("app.engine.action_speed.load_profile",
+                    return_value=SpeedProfile.FAST):
+            now[0] += 10  # long gap: no inter-action wait owed
+            await backend.mouse_move(3, 4)
+        self.assertEqual(backend.calls[2][3],
+                         PROFILES[SpeedProfile.FAST].mouse_move_duration_ms)

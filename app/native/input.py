@@ -5,6 +5,7 @@ import asyncio
 import os
 import re
 import subprocess
+import time
 from dataclasses import dataclass
 from enum import Enum
 from typing import Protocol
@@ -73,12 +74,51 @@ class InputBackend(Protocol):
     async def focus_window(self, bundle: str, pid: int, window_id: int) -> InputResult: ...
 
 
+
+def _action_profile():
+    """Current S8 profile config, or None when the flag is off."""
+    from ..engine.action_speed import enabled as _speed_enabled, get_config
+    return get_config() if _speed_enabled() else None
+
+
+class _Timing:
+    """Applies action-profile timing: move duration, typing delay, inter-action wait."""
+
+    def __init__(self, sleep=None, clock=None):
+        self._sleep = sleep or asyncio.sleep
+        self._clock = clock or time.monotonic
+        self._last_action_at: float | None = None
+
+    async def before_action(self) -> None:
+        profile = _action_profile()
+        if profile is not None and self._last_action_at is not None:
+            remaining = profile.wait_between_actions_ms / 1000 - (
+                self._clock() - self._last_action_at)
+            if remaining > 0:
+                await self._sleep(remaining)
+        self._last_action_at = self._clock()
+
+    def move_duration(self, duration_ms: int | None) -> int:
+        if duration_ms is not None:
+            return duration_ms
+        profile = _action_profile()
+        return profile.mouse_move_duration_ms if profile else 500
+
+    def typing_delay(self, delay_ms: int | None) -> int:
+        if delay_ms is not None:
+            return delay_ms
+        profile = _action_profile()
+        return profile.typing_delay_ms if profile else 50
+
 class MockInputBackend:
     # Unguarded test double: accepts and records guard kwargs, never refuses.
-    def __init__(self):
+    def __init__(self, sleep=None, clock=None):
         self.calls = []
+        self.timing = _Timing(sleep=sleep, clock=clock)
 
-    async def mouse_move(self, x: int, y: int, duration_ms: int = 500, **guard_kwargs) -> InputResult:
+    async def mouse_move(self, x: int, y: int, duration_ms: int | None = None, **guard_kwargs) -> InputResult:
+        await self.timing.before_action()
+        duration_ms = self.timing.move_duration(duration_ms)
         self.calls.append(("mouse_move", x, y, duration_ms))
         return InputResult(True, "mouse_move", f"moved to ({x}, {y}) in {duration_ms}ms")
 
@@ -86,7 +126,7 @@ class MockInputBackend:
         self.calls.append(("mouse_click", x, y, button.value, count))
         return InputResult(True, "mouse_click", f"{button.value} click at ({x}, {y}) x{count}")
 
-    async def mouse_drag(self, x1: int, y1: int, x2: int, y2: int, duration_ms: int = 500, **guard_kwargs) -> InputResult:
+    async def mouse_drag(self, x1: int, y1: int, x2: int, y2: int, duration_ms: int | None = None, **guard_kwargs) -> InputResult:
         self.calls.append(("mouse_drag", x1, y1, x2, y2, duration_ms))
         return InputResult(True, "mouse_drag", f"dragged from ({x1}, {y1}) to ({x2}, {y2}) in {duration_ms}ms")
 
@@ -94,7 +134,9 @@ class MockInputBackend:
         self.calls.append(("mouse_scroll", x, y, dx, dy))
         return InputResult(True, "mouse_scroll", f"scrolled at ({x}, {y}) by ({dx}, {dy})")
 
-    async def key_type(self, text: str, delay_ms: int = 50, **guard_kwargs) -> InputResult:
+    async def key_type(self, text: str, delay_ms: int | None = None, **guard_kwargs) -> InputResult:
+        await self.timing.before_action()
+        delay_ms = self.timing.typing_delay(delay_ms)
         self.calls.append(("key_type", text, delay_ms))
         return InputResult(True, "key_type", f"typed {len(text)} chars")
 
@@ -176,13 +218,14 @@ def _probe_focused_target() -> FocusedTarget:
                          secure="secure" in role.lower())
 
 class MacOSInputBackend:
-    def __init__(self, probe=None, require_guard: bool = True):
+    def __init__(self, probe=None, require_guard: bool = True, sleep=None, clock=None):
         self.backend = None
         # probe: callable returning FocusedTarget (mocked in tests).
         self._probe = probe or _probe_focused_target
         # The real backend defends itself: dispatch without an approved
         # target + approval token is refused. Mock backend is unguarded.
         self.require_guard = require_guard
+        self.timing = _Timing(sleep=sleep, clock=clock)
 
     def _guard(self, action, approved_bundle=None, approved_window_id=None,
                approval_token=None):
@@ -216,9 +259,11 @@ class MacOSInputBackend:
         if _is_protected(FocusedTarget(bundle_id)):
             raise NativeError("skydive_input_denied", "Action blocked: target is on denylist")
 
-    async def mouse_move(self, x: int, y: int, duration_ms: int = 500, approved_bundle=None, approved_window_id=None, approval_token=None) -> InputResult:
+    async def mouse_move(self, x: int, y: int, duration_ms: int | None = None, approved_bundle=None, approved_window_id=None, approval_token=None) -> InputResult:
         self._ensure_backend()
         self._guard("mouse_move", approved_bundle, approved_window_id, approval_token)
+        await self.timing.before_action()
+        duration_ms = self.timing.move_duration(duration_ms)
         # Use CGEvent to move mouse
         script = f'''
         tell application "System Events"
@@ -233,6 +278,7 @@ class MacOSInputBackend:
     async def mouse_click(self, x: int, y: int, button: MouseButton = MouseButton.LEFT, count: int = 1, approved_bundle=None, approved_window_id=None, approval_token=None) -> InputResult:
         self._ensure_backend()
         self._guard("mouse_click", approved_bundle, approved_window_id, approval_token)
+        await self.timing.before_action()
         btn_map = {"left": "left", "right": "right", "middle": "middle"}
         btn = btn_map.get(button.value, "left")
         script = f'''
@@ -247,9 +293,11 @@ class MacOSInputBackend:
             raise NativeError("skydive_input_failed", result.stderr)
         return InputResult(True, "mouse_click", f"{button.value} click at ({x}, {y}) x{count}")
 
-    async def mouse_drag(self, x1: int, y1: int, x2: int, y2: int, duration_ms: int = 500, approved_bundle=None, approved_window_id=None, approval_token=None) -> InputResult:
+    async def mouse_drag(self, x1: int, y1: int, x2: int, y2: int, duration_ms: int | None = None, approved_bundle=None, approved_window_id=None, approval_token=None) -> InputResult:
         self._ensure_backend()
         self._guard("mouse_drag", approved_bundle, approved_window_id, approval_token)
+        await self.timing.before_action()
+        duration_ms = self.timing.move_duration(duration_ms)
         script = f'''
         tell application "System Events"
             set startPos to {{{x1}, {y1}}}
@@ -273,6 +321,7 @@ class MacOSInputBackend:
     async def mouse_scroll(self, x: int, y: int, dx: int, dy: int, approved_bundle=None, approved_window_id=None, approval_token=None) -> InputResult:
         self._ensure_backend()
         self._guard("mouse_scroll", approved_bundle, approved_window_id, approval_token)
+        await self.timing.before_action()
         script = f'''
         tell application "System Events"
             set mouse location to {{{x}, {y}}}
@@ -285,9 +334,11 @@ class MacOSInputBackend:
             raise NativeError("skydive_input_failed", result.stderr)
         return InputResult(True, "mouse_scroll", f"scrolled at ({x}, {y}) by ({dx}, {dy})")
 
-    async def key_type(self, text: str, delay_ms: int = 50, approved_bundle=None, approved_window_id=None, approval_token=None) -> InputResult:
+    async def key_type(self, text: str, delay_ms: int | None = None, approved_bundle=None, approved_window_id=None, approval_token=None) -> InputResult:
         self._ensure_backend()
         self._guard("key_type", approved_bundle, approved_window_id, approval_token)
+        await self.timing.before_action()
+        delay_ms = self.timing.typing_delay(delay_ms)
         escaped = _escape_applescript_text(text)
         script = f'''
         tell application "System Events"
@@ -302,6 +353,7 @@ class MacOSInputBackend:
     async def key_press(self, key: str, action: KeyAction = KeyAction.PRESS, approved_bundle=None, approved_window_id=None, approval_token=None) -> InputResult:
         self._ensure_backend()
         self._guard("key_press", approved_bundle, approved_window_id, approval_token)
+        await self.timing.before_action()
         key_map = {
             "enter": "return", "escape": "escape", "tab": "tab",
             "space": "space", "up": "up arrow", "down": "down arrow",
@@ -329,6 +381,7 @@ class MacOSInputBackend:
     async def key_combo(self, keys: str, approved_bundle=None, approved_window_id=None, approval_token=None) -> InputResult:
         self._ensure_backend()
         self._guard("key_combo", approved_bundle, approved_window_id, approval_token)
+        await self.timing.before_action()
         key_list = [k.strip() for k in keys.split(",") if k.strip()]
         key_map = {
             "cmd": "command down", "command": "command down",
