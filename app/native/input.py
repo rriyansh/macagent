@@ -3,20 +3,41 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import subprocess
-import time
 from dataclasses import dataclass
 from enum import Enum
-from typing import Literal, Protocol
+from typing import Protocol
 
-from ..native.backend import NativeError, Window
-from ..native import get_backend, allowed_bundle
-from .. import audit
+from ..native.backend import NativeError
+from ..native import get_backend
 from ..tools.base import Tool, prop
 
 
 def enabled() -> bool:
     return os.getenv("SKYDIVE_INPUT", "off") == "on"
+
+
+_BUNDLE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*(\.[A-Za-z0-9][A-Za-z0-9-]*)+")
+_KEY_NAME = re.compile(r"[A-Za-z0-9 ]{1,32}")
+
+
+def _validate_bundle_id(bundle_id: str) -> str:
+    """Reject anything that is not a plain bundle identifier.
+
+    Bundle IDs are interpolated into AppleScript; validating the shape
+    keeps a crafted value from breaking out of the quoted string.
+    """
+    if not _BUNDLE_ID.fullmatch(bundle_id):
+        raise NativeError("skydive_input_denied", "Invalid bundle identifier")
+    return bundle_id
+
+
+def _escape_applescript_text(text: str) -> str:
+    """Escape text for an AppleScript double-quoted string literal."""
+    if any(ord(char) < 0x20 and char not in "\t" for char in text):
+        raise NativeError("skydive_input_denied", "Control characters cannot be typed")
+    return text.replace("\\", "\\\\").replace('"', '\\"')
 
 
 class MouseButton(str, Enum):
@@ -45,7 +66,7 @@ class InputBackend(Protocol):
     async def mouse_scroll(self, x: int, y: int, dx: int, dy: int) -> InputResult: ...
     async def key_type(self, text: str, delay_ms: int = 50) -> InputResult: ...
     async def key_press(self, key: str, action: KeyAction = KeyAction.PRESS) -> InputResult: ...
-    async def key_combo(self, keys: list[str]) -> InputResult: ...
+    async def key_combo(self, keys: str) -> InputResult: ...
     async def wait(self, duration_ms: int) -> InputResult: ...
     async def open_app(self, bundle_id: str) -> InputResult: ...
     async def focus_window(self, bundle: str, pid: int, window_id: int) -> InputResult: ...
@@ -146,7 +167,6 @@ class MacOSInputBackend:
 
     async def mouse_drag(self, x1: int, y1: int, x2: int, y2: int, duration_ms: int = 500) -> InputResult:
         self._ensure_backend()
-        steps = max(1, duration_ms // 16)
         script = f'''
         tell application "System Events"
             set startPos to {{{x1}, {y1}}}
@@ -183,8 +203,7 @@ class MacOSInputBackend:
 
     async def key_type(self, text: str, delay_ms: int = 50) -> InputResult:
         self._ensure_backend()
-        # Escape special characters
-        escaped = text.replace('"', '\\"').replace('\\', '\\\\')
+        escaped = _escape_applescript_text(text)
         script = f'''
         tell application "System Events"
             keystroke "{escaped}"
@@ -202,7 +221,9 @@ class MacOSInputBackend:
             "space": "space", "up": "up arrow", "down": "down arrow",
             "left": "left arrow", "right": "right arrow",
         }
-        mapped = key_map.get(key.lower(), key)
+        if not _KEY_NAME.fullmatch(key.strip()):
+            raise NativeError("skydive_input_denied", "Invalid key name")
+        mapped = key_map.get(key.lower(), key.strip().lower())
         if action == KeyAction.PRESS:
             script = f'tell application "System Events" to key code {self._key_code(mapped)}'
         else:
@@ -231,18 +252,20 @@ class MacOSInputBackend:
         mods = []
         regular = []
         for k in key_list:
-            mapped = key_map.get(k.lower(), k)
-            if "down" in mapped:
+            if not _KEY_NAME.fullmatch(k):
+                raise NativeError("skydive_input_denied", "Invalid key name")
+            mapped = key_map.get(k.lower(), k.lower())
+            if mapped.endswith(" down"):
                 mods.append(mapped)
             else:
                 regular.append(mapped)
-        script = f'''
-        tell application "System Events"
-            key down {{{", ".join(mods)}}}
-            keystroke "{regular[0]}" if {len(regular) > 0} else ""
-            key up {{{", ".join(mods)}}}
-        end tell
-        '''
+        if len(regular) != 1:
+            raise NativeError(
+                "skydive_input_denied",
+                "Key combo needs exactly one non-modifier key")
+        using = f" using {{{', '.join(mods)}}}" if mods else ""
+        script = (f'tell application "System Events" to '
+                  f'keystroke "{_escape_applescript_text(regular[0])}"{using}')
         result = await asyncio.to_thread(subprocess.run, ["osascript", "-e", script], capture_output=True, text=True, timeout=5)
         if result.returncode != 0:
             raise NativeError("skydive_input_failed", result.stderr)
@@ -254,6 +277,7 @@ class MacOSInputBackend:
 
     async def open_app(self, bundle_id: str) -> InputResult:
         self._ensure_backend()
+        _validate_bundle_id(bundle_id)
         self._check_denylist(bundle_id)
         script = f'tell application id "{bundle_id}" to activate'
         result = await asyncio.to_thread(subprocess.run, ["osascript", "-e", script], capture_output=True, text=True, timeout=10)
@@ -263,6 +287,7 @@ class MacOSInputBackend:
 
     async def focus_window(self, bundle: str, pid: int, window_id: int) -> InputResult:
         self._ensure_backend()
+        _validate_bundle_id(bundle)
         self._check_denylist(bundle)
         script = f'''
         tell application id "{bundle}"
@@ -345,7 +370,6 @@ TOOLS = {
 
 
 if __name__ == "__main__":
-    import sys
     async def main():
         backend = await create_input_backend()
         print(f"Backend: {type(backend).__name__}")

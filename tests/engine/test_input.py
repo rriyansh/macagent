@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from app.native.input import (
     enabled, create_input_backend, MockInputBackend, MacOSInputBackend,
+    _escape_applescript_text, _validate_bundle_id,
     InputResult, MouseButton, KeyAction, TOOLS
 )
 from app.native.backend import NativeError
@@ -201,3 +202,20 @@ class InputToolTests(unittest.IsolatedAsyncioTestCase):
 if __name__ == "__main__":
     import time
     unittest.main()
+
+
+class InputValidationTests(unittest.TestCase):
+    def test_bundle_id_validation_blocks_applescript_injection(self):
+        self.assertEqual(_validate_bundle_id("com.apple.TextEdit"),
+                         "com.apple.TextEdit")
+        for bad in ('com.apple.TextEdit" to activate\ndo shell script "id',
+                    "TextEdit", "", "com..apple", "-com.apple"):
+            with self.assertRaisesRegex(NativeError, "skydive_input_denied"):
+                _validate_bundle_id(bad)
+
+    def test_applescript_text_escaping_order(self):
+        # Backslash first: a quote must not become an escaped backslash
+        # followed by a string-terminating quote.
+        self.assertEqual(_escape_applescript_text('a"b\\c'), 'a\\"b\\\\c')
+        with self.assertRaisesRegex(NativeError, "skydive_input_denied"):
+            _escape_applescript_text("line1\nline2")
