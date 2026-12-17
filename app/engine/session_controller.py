@@ -12,8 +12,9 @@ from __future__ import annotations
 import os
 from typing import Awaitable, Callable
 
-from . import (confirm_countdown, floating_panel, minimize_not_stop,
-               permission_matrix, safety_block, usage_meter)
+from . import (confirm_countdown, floating_panel, guide_act,
+               minimize_not_stop,
+               overlay, permission_matrix, safety_block, usage_meter)
 from .confirm_countdown import ConfirmationCountdown, is_dangerous_action
 from .. import audit
 from ..native.backend import NativeError
@@ -42,6 +43,32 @@ class SessionController:
         self._visibility = minimize_not_stop.PanelVisibilityManager(session_id)
         self.usage = usage_meter.UsageMeter(session_id, usage_config, clock=clock)
         self.paused = False
+        self.guide_act = guide_act.GuideActController(session_id)
+        self.overlay = overlay.OverlayManager(session_id)
+
+    def set_mode(self, mode: str) -> None:
+        self.mode = mode
+        self.guide_act.set_mode(guide_act.Mode(mode))
+
+    async def guide(self, description: str, shapes: list | None = None):
+        """S21 Guide: draw overlay + explain, dispatch zero input."""
+        action = await self.guide_act.guide(description, shapes)
+        for shape in shapes or []:
+            self.overlay.add_shape(shape)
+        self.events.append("guide_draw")
+        return action
+
+    async def act(self, action: str, args: dict | None = None,
+                  approved: bool = False):
+        """S21 Act: dispatch exactly once, only after approval."""
+        if self.mode != "act":
+            raise NativeError("skydive_act_mode_required")
+        await self.guide_act.act(action, args or {})
+        if not approved:
+            self.guide_act.reject_pending_act()
+            raise NativeError("input_approval_missing")
+        pending = self.guide_act.approve_pending_act()
+        return await self.dispatch_action(pending.action, pending.args)
 
     def tick_usage(self) -> list[int]:
         """S19: called once per second of session time by the loop."""
@@ -99,6 +126,9 @@ class SessionController:
     async def dispatch_action(self, action: str, args: dict | None = None):
         """Approval wrapper: dangerous actions wait out the countdown."""
         args = dict(args or {})
+        if guide_act.enabled() and self.mode == "guide":
+            raise NativeError("guide_mode_no_input",
+                              "Guide mode never dispatches input")
         if usage_meter.enabled():
             if self.paused:
                 raise NativeError("usage_soft_pause",
