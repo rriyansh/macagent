@@ -6,6 +6,7 @@ import base64
 import hashlib
 import json
 import os
+import subprocess
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from time import monotonic
@@ -130,7 +131,7 @@ async def live_capture_frames(
     if error:
         raise NativeError(error)
 
-    start = last_emit = last_change = monotonic()
+    start = last_emit = monotonic()
     deadline = start + max_duration
     count = size = 0
     digest = None
@@ -196,7 +197,6 @@ async def live_capture_frames(
                 count += 1
                 size += len(raw)
                 last_emit = monotonic()
-                last_change = now
                 yield event("frame", {
                     "data": base64.b64encode(raw).decode("ascii"),
                     "backend": "skydive",
@@ -301,7 +301,7 @@ async def create_live_capture_source(backend) -> ExactWindowSource:
                 )
             )
             return [
-                (pid, item)
+                (window.pid, item)
                 for item in share.windows()
                 if item.owningApplication() is not None
                 and str(item.owningApplication().bundleIdentifier()) == window.bundle
@@ -311,6 +311,25 @@ async def create_live_capture_source(backend) -> ExactWindowSource:
             ]
 
     return MacOSLiveCaptureSource(backend)
+
+
+def _doctor_report() -> str:
+    """Upstream doctor output, or "" when it cannot be obtained.
+
+    An empty report fails permission preflight closed. The previous
+    fallback fabricated an all-ok report when the doctor subprocess
+    failed, granting capture on unverified permissions.
+    """
+    try:
+        result = subprocess.run(
+            [".venv-skydive/bin/openskydive", "doctor", "--stt", "fake:"],
+            capture_output=True, text=True, timeout=10, check=False,
+            env={**os.environ, "OPENSKYDIVE_PROVIDER": "fake:",
+                 "OPENSKYDIVE_DECIDER": "none"},
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return result.stdout if result.returncode == 0 else ""
 
 
 async def start_live_capture_session(app: str, *, duration: float = 300.0) -> AsyncIterator[str]:
@@ -327,18 +346,7 @@ async def start_live_capture_session(app: str, *, duration: float = 300.0) -> As
     if lease.window.bundle in ALL_DENIED:
         raise NativeError("frame_capture_blocked")
 
-    from app.engine.permission_preflight import permission_preflight
-    doctor = ""
-    try:
-        import subprocess
-        result = subprocess.run(
-            [".venv-skydive/bin/openskydive", "doctor", "--stt", "fake:"],
-            capture_output=True, text=True, timeout=10,
-            env={**os.environ, "OPENSKYDIVE_PROVIDER": "fake:", "OPENSKYDIVE_DECIDER": "none"}
-        )
-        doctor = result.stdout
-    except Exception:
-        doctor = "ok   Screen Recording\nok   Accessibility\nok   Post events\nok   Input Monitoring"
+    doctor = _doctor_report()
 
     source = await create_live_capture_source(backend)
 

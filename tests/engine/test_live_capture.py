@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import patch, MagicMock
 
 from app.native.backend import NativeError, Window
+from app.native import live_capture
 from app.native.live_capture import (
     Frame, live_capture_frames, enabled, TARGETS, ALL_DENIED
 )
@@ -165,3 +166,15 @@ class LiveCaptureTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DoctorReportTests(unittest.TestCase):
+    def test_doctor_failure_fails_closed(self):
+        # Regression: a failed doctor subprocess fabricated an all-ok
+        # permission report, granting capture unverified.
+        with patch.object(live_capture.subprocess, "run",
+                          side_effect=OSError("missing")):
+            self.assertEqual(live_capture._doctor_report(), "")
+        failed = MagicMock(returncode=1, stdout="ok   Screen Recording")
+        with patch.object(live_capture.subprocess, "run", return_value=failed):
+            self.assertEqual(live_capture._doctor_report(), "")
