@@ -56,3 +56,27 @@ class RetentionAssertionTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RealRetentionScanTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.dict("os.environ", {"SKYDIVE_NO_RETENTION": "on"}))
+        import tempfile
+        self.dir = tempfile.mkdtemp()
+
+    def test_fake_frame_file_fails_with_typed_error(self):
+        from pathlib import Path
+        from app.engine.no_retention import (
+            MediaRetentionError, start_retention_session)
+        session = start_retention_session([Path(self.dir)])
+        (Path(self.dir) / "frame_0001.jpg").write_bytes(b"fake")
+        with self.assertRaises(MediaRetentionError) as ctx:
+            assert_no_media_persisted("capture", session=session)
+        self.assertEqual(ctx.exception.code, "media_retention_detected")
+
+    def test_clean_session_passes(self):
+        from pathlib import Path
+        from app.engine.no_retention import start_retention_session
+        session = start_retention_session([Path(self.dir)])
+        result = assert_no_media_persisted("capture", session=session)
+        self.assertTrue(result.passed)

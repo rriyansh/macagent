@@ -285,7 +285,7 @@ No all-app control, provider retention guarantee, or speed parity is claimed.
 | S17 | DONE | Floating panel (top-center, draggable to corners, minimizable, browser mirror). Flag: SKYDIVE_FLOATING_PANEL. |
 | S18 | DONE | Custom instructions (per-user text field injected into planner, stored locally). Flag: SKYDIVE_CUSTOM_INSTRUCTIONS. |
 | S19 | DONE | Usage meter (local counter of session seconds/actions, soft pause at %, notices at 10/25/50/75/90). Flag: SKYDIVE_USAGE_METER. |
-| S20 | DONE | No-retention proof (runtime assertions, audit rows prove no media persisted). Flag: SKYDIVE_NO_RETENTION. |
+| S20 | shipped, tested, unverified on real Mac | No-retention assertion: session baseline scan of capture/audio temp dirs, working directory and registered writer paths; new/modified media fails with media_retention_detected. Flag: SKYDIVE_NO_RETENTION. |
 | S21 | DONE | Guide and Act modes (Guide draws/explains, Act executes after approval). Flag: SKYDIVE_GUIDE_ACT. |
 | S22 | DONE | Latency measurement (first-frame, first-action, frame drops, action-to-next-frame, 100 samples). Flag: SKYDIVE_LATENCY. |
 | S23 | DONE | Limitations surfaced (waiting on app, exact missing permission). Flag: SKYDIVE_LIMITATIONS_SURFACED. |
