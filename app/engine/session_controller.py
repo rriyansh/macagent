@@ -13,7 +13,7 @@ import os
 from typing import Awaitable, Callable
 
 from . import (confirm_countdown, floating_panel, guide_act,
-               minimize_not_stop,
+               latency, minimize_not_stop,
                overlay, permission_matrix, safety_block, usage_meter)
 from .confirm_countdown import ConfirmationCountdown, is_dangerous_action
 from .. import audit
@@ -45,6 +45,23 @@ class SessionController:
         self.paused = False
         self.guide_act = guide_act.GuideActController(session_id)
         self.overlay = overlay.OverlayManager(session_id)
+        self.latency = latency.LatencyTracker(session_id, clock=clock)
+        self._seen_frame = False
+        self._seen_action = False
+
+    def on_frame(self, dropped: bool = False) -> None:
+        """S22: capture loop reports every frame (incl. drops)."""
+        if not latency.enabled():
+            return
+        if not self._seen_frame:
+            self._seen_frame = True
+            self.latency.mark_first_frame()
+        self.latency.mark_frame(dropped=dropped)
+
+    def persist_latency(self, path=None):
+        sample = self.latency.record_sample()
+        latency.save_samples([sample], path=path)
+        return sample
 
     def set_mode(self, mode: str) -> None:
         self.mode = mode
@@ -139,6 +156,11 @@ class SessionController:
         # before approval/countdown; blocked raises + audit row.
         await safety_block.enforce_safety(action, args, self.session_id)
         self.events.append(f"safety_ok:{action}")
+        if latency.enabled():
+            if not self._seen_action:
+                self._seen_action = True
+                self.latency.mark_first_action()
+            self.latency.mark_action()
         category = action_category(action, args)
         if confirm_countdown.enabled() and is_dangerous_action(category):
             dispatched: list[object] = []

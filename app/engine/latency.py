@@ -33,8 +33,9 @@ class LatencySample:
 
 
 class LatencyTracker:
-    def __init__(self, session_id: str):
+    def __init__(self, session_id: str, clock=None):
         self.session_id = session_id
+        self._clock = clock or time.monotonic
         self._lock = threading.RLock()
         self._samples: deque[LatencySample] = deque(maxlen=MAX_SAMPLES)
         self._first_frame_time: float | None = None
@@ -44,7 +45,7 @@ class LatencyTracker:
         self._frame_count = 0
         self._action_count = 0
         self._frame_drops = 0
-        self._session_start = time.monotonic()
+        self._session_start = self._clock()
         self._backend = "unknown"
         self._provider = "unknown"
         self._first_frame_latency: float | None = None
@@ -60,35 +61,35 @@ class LatencyTracker:
         with self._lock:
             self._provider = provider
 
-    def mark_first_frame(self, latency_ms: float) -> None:
+    def mark_first_frame(self, latency_ms: float | None = None) -> None:
         with self._lock:
             if self._first_frame_time is None:
-                self._first_frame_time = time.monotonic()
+                self._first_frame_time = self._clock()
                 # Store the latency from session start to first frame
-                self._first_frame_latency = latency_ms
+                self._first_frame_latency = (latency_ms if latency_ms is not None else (self._first_frame_time - self._session_start) * 1000)
 
     def mark_frame(self, dropped: bool = False) -> None:
         with self._lock:
             self._frame_count += 1
             if dropped:
                 self._frame_drops += 1
-            now = time.monotonic()
+            now = self._clock()
             if self._awaiting_frame_after_action and self._last_action_time is not None:
                 # Action-to-next-frame: first frame arriving after an action.
                 self._last_action_to_frame_gap = now - self._last_action_time
                 self._awaiting_frame_after_action = False
             self._last_frame_time = now
 
-    def mark_first_action(self, latency_ms: float) -> None:
+    def mark_first_action(self, latency_ms: float | None = None) -> None:
         with self._lock:
             if self._first_action_time is None:
-                self._first_action_time = time.monotonic()
-                self._first_action_latency = latency_ms
+                self._first_action_time = self._clock()
+                self._first_action_latency = (latency_ms if latency_ms is not None else (self._first_action_time - self._session_start) * 1000)
 
     def mark_action(self) -> None:
         with self._lock:
             self._action_count += 1
-            self._last_action_time = time.monotonic()
+            self._last_action_time = self._clock()
             self._awaiting_frame_after_action = True
 
     def record_sample(self) -> LatencySample:
@@ -151,11 +152,11 @@ def enabled() -> bool:
     return os.getenv("SKYDIVE_LATENCY", "off") == "on"
 
 
-def save_samples(samples: list[LatencySample]) -> None:
+def save_samples(samples: list[LatencySample], path=None) -> None:
     if not enabled():
         return
-    LATENCY_DIR.mkdir(parents=True, exist_ok=True)
-    path = LATENCY_DIR / "latency.jsonl"
+    path = path or (LATENCY_DIR / "latency.jsonl")
+    path.parent.mkdir(parents=True, exist_ok=True)
     try:
         with path.open("a") as f:
             for sample in samples:
@@ -164,10 +165,10 @@ def save_samples(samples: list[LatencySample]) -> None:
         pass
 
 
-def load_samples(limit: int = MAX_SAMPLES) -> list[LatencySample]:
+def load_samples(limit: int = MAX_SAMPLES, path=None) -> list[LatencySample]:
     if not enabled():
         return []
-    path = LATENCY_DIR / "latency.jsonl"
+    path = path or (LATENCY_DIR / "latency.jsonl")
     if not path.is_file():
         return []
     try:
