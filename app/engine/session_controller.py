@@ -12,7 +12,7 @@ from __future__ import annotations
 import os
 from typing import Awaitable, Callable
 
-from . import confirm_countdown
+from . import confirm_countdown, safety_block
 from .confirm_countdown import ConfirmationCountdown, is_dangerous_action
 
 Dispatch = Callable[[str, dict], Awaitable[object]]
@@ -36,6 +36,10 @@ class SessionController:
     async def dispatch_action(self, action: str, args: dict | None = None):
         """Approval wrapper: dangerous actions wait out the countdown."""
         args = dict(args or {})
+        # S14: EVERY action type passes the safety block pre-dispatch,
+        # before approval/countdown; blocked raises + audit row.
+        await safety_block.enforce_safety(action, args, self.session_id)
+        self.events.append(f"safety_ok:{action}")
         category = action_category(action, args)
         if confirm_countdown.enabled() and is_dangerous_action(category):
             dispatched: list[object] = []
