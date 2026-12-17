@@ -24,6 +24,12 @@ from .ollama_readiness import WARM_LIMIT_MS, WarmResult, fast_model_loaded, loca
 from .run_control import CURRENT_DESKTOP_RUN, DesktopRun, task_permit
 from .safety import PENDING_TTL, ToolError, invalidate_run_reviews, resolve_confirmation, resolve_safe
 from .tools.browser import BROWSER
+from .engine.session_controller import SessionController as _SessionController
+
+async def _noop_dispatch(action, args):  # pragma: no cover - matrix only
+    return None
+
+permission_controller = _SessionController("startup", _noop_dispatch)
 
 WEB = ROOT / "web"
 agent = Agent()
@@ -139,6 +145,11 @@ async def _startup() -> None:
         raise RuntimeError("The full agent is loopback-only. Use the isolated phone companion for remote access.")
     if len(settings.token) < 12 or settings.token == "change-me":
         raise RuntimeError("Set a strong APP_TOKEN in .env (run ./setup.sh)")
+    if os.getenv("SKYDIVE_PERMISSION_MATRIX", "off") == "on":
+        # S15: preflight at startup; matrix exposed as UI state below.
+        from .native.live_capture import _doctor_report
+        permission_controller.startup_permission_matrix(
+            await asyncio.to_thread(_doctor_report))
     if settings.enable_mcp:
         await mcp_bridge.initialize()
     _reaper_task = asyncio.create_task(_reaper())
@@ -232,6 +243,11 @@ class ConfirmIn(BaseModel):
 class CommandIn(BaseModel):
     command: str = Field(min_length=1, max_length=4000)
     session_id: str = Field(min_length=1, max_length=64)
+
+
+@app.get("/api/permissions/matrix", dependencies=[Depends(require_auth)])
+async def permissions_matrix() -> dict[str, object]:
+    return {"permissions": permission_controller.permission_ui_state}
 
 
 @app.get("/api/health")

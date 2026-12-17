@@ -12,7 +12,7 @@ from __future__ import annotations
 import os
 from typing import Awaitable, Callable
 
-from . import confirm_countdown, safety_block
+from . import confirm_countdown, permission_matrix, safety_block
 from .confirm_countdown import ConfirmationCountdown, is_dangerous_action
 
 Dispatch = Callable[[str, dict], Awaitable[object]]
@@ -32,6 +32,19 @@ class SessionController:
         self.running = False
         self.events: list[str] = []
         self.countdown = ConfirmationCountdown(countdown_duration)
+        self.permission_ui_state: list[dict] = []
+
+    def startup_permission_matrix(self, doctor_output: str,
+                                  mode: str = "live") -> list[dict]:
+        """S15: run preflight at startup, expose matrix as UI state."""
+        matrix = permission_matrix.get_permission_matrix(doctor_output, mode)
+        self.permission_ui_state = [{
+            "name": p.name, "display_name": p.display_name,
+            "status": p.status, "error_code": p.error_code,
+            "how_to_grant": p.how_to_grant,
+        } for p in matrix]
+        self.events.append("permission_matrix_ready")
+        return self.permission_ui_state
 
     async def dispatch_action(self, action: str, args: dict | None = None):
         """Approval wrapper: dangerous actions wait out the countdown."""
