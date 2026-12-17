@@ -82,6 +82,15 @@ if __name__ == "__main__":
     unittest.main()
 
 
+try:
+    import httpx  # noqa: F401
+    _HAS_HTTPX = True
+except ImportError:
+    _HAS_HTTPX = False
+
+
+@unittest.skipUnless(_HAS_HTTPX, "httpx not installed in pytest-only CI job; "
+                     "provider wiring covered where requirements are installed")
 class TierWiringTests(unittest.IsolatedAsyncioTestCase):
     async def test_fastest_changes_provider_request_and_default_restores(self):
         from unittest.mock import AsyncMock, MagicMock, patch as mpatch
