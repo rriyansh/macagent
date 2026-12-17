@@ -60,6 +60,19 @@ class PermissionMatrixTests(unittest.IsolatedAsyncioTestCase):
         error = get_aggregate_error(matrix)
         self.assertEqual(error, "skydive_requires_permissions")
 
+    async def test_microphone_missing_has_typed_code(self):
+        # Regression: microphone had no ERROR_CODES entry, so the
+        # aggregate lookup raised KeyError and its matrix row had no
+        # error code even when the doctor reported it missing.
+        doctor = ("ok   Screen Recording\nok   Accessibility\nok   Post events"
+                  "\nok   Input Monitoring\nMISS   Microphone")
+        matrix = get_permission_matrix(doctor, "live")
+        perm = [p for p in matrix if p.name == "microphone"][0]
+        self.assertEqual(perm.status, "missing")
+        self.assertEqual(perm.error_code, "skydive_requires_microphone")
+        self.assertEqual(get_missing_permissions(matrix), ["microphone"])
+        self.assertEqual(get_aggregate_error(matrix), "skydive_requires_microphone")
+
     async def test_all_ok_no_error(self):
         doctor = "ok   Screen Recording\nok   Accessibility\nok   Post events\nok   Input Monitoring\nok   Microphone"
         matrix = get_permission_matrix(doctor, "live")

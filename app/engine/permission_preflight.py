@@ -13,9 +13,12 @@ NAMES = {
     "post events": "post_events",
     "input monitoring": "input_monitoring",
     "listen to input": "input_monitoring",
+    "microphone": "microphone",
 }
-FIELDS = tuple(dict.fromkeys(NAMES.values()))
-ERROR_CODES = {field: f"skydive_requires_{field}" for field in FIELDS}
+# Permissions a live/drive session cannot run without. Microphone is
+# reported in the matrix (S15) but never required by preflight modes.
+FIELDS = ("screen_recording", "accessibility", "post_events", "input_monitoring")
+ERROR_CODES = {field: f"skydive_requires_{field}" for field in (*FIELDS, "microphone")}
 AGGREGATE = "skydive_requires_permissions"
 LOG = logging.getLogger(__name__)
 
@@ -36,8 +39,7 @@ def permission_preflight(
     Absent, unknown, and contradictory doctor entries are not verified.
     No OS calls or prompts are made here; callers supply the pinned probe's output.
     """
-    states: dict[str, State] = {key: "not_determined" for key in FIELDS}
-    states["microphone"] = "not_determined"  # Not asked for by this feature.
+    states: dict[str, State] = {key: "not_determined" for key in (*FIELDS, "microphone")}
     seen: set[str] = set()
     for label, status, _ in _doctor_rows(report) if isinstance(report, str) else report:
         key = NAMES.get(label.strip().lower())

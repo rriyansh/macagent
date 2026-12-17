@@ -28,7 +28,9 @@ class PermissionTests(unittest.TestCase):
         matrix, error = permission_preflight(swift_report() + "\nok   Microphone", "drive")
         self.assertIsNone(error)
         self.assertTrue(all(matrix[key] == "ok" for key in LABELS))
-        self.assertEqual(matrix["microphone"], "not_determined")
+        # Microphone status is reported for the S15 matrix even though
+        # drive mode does not require it (error stays None above).
+        self.assertEqual(matrix["microphone"], "ok")
 
     def test_python_alias_and_indeterminate_are_fail_closed(self):
         rows = [("Screen Recording", "ok", ""), ("Accessibility", "ok", ""),
