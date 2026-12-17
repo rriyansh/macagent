@@ -266,9 +266,9 @@ No all-app control, provider retention guarantee, or speed parity is claimed.
 
 | ID | Status | Evidence or remaining limit |
 |---|---|---|
-| S1 | DONE | Continuous live screen video with change-gated frames 1-5 fps, 1280x720, JPEG 60, single window, 500ms stop on disconnect, denylist. Flag: SKYDIVE_LIVE_CAPTURE. |
-| S2 | DONE | Voice streaming with partial transcripts, barge-in, local STT only. Flag: SKYDIVE_VOICE. |
-| S3 | DONE | Voice/text switch mid-session via unified endpoint and UI toggle. |
+| S1 | shipped, mocked-test verified, unverified on real Mac | Continuous live screen video with change-gated frames 1-5 fps, 1280x720, JPEG 60, single window, 500ms stop on disconnect, denylist. Flag: SKYDIVE_LIVE_CAPTURE. |
+| S2 | shipped, mocked-test verified, unverified on real Mac | Voice streaming with partial transcripts, barge-in, local STT only. Flag: SKYDIVE_VOICE. |
+| S3 | shipped, mocked-test verified, unverified on real Mac | Voice/text switch mid-session via unified endpoint and UI toggle. |
 | S4 | shipped, mocked-test verified, unverified on real Mac | Broad mouse/keyboard actions; native dispatch now checks focused-window target (input_target_mismatch + audit), protected/secure fields (input_protected_field) and approval token (input_approval_missing) before type/key/click/drag/scroll. Flag: SKYDIVE_INPUT. |
 | S5 | shipped, mocked-test verified, unverified on real Mac | Overlay drawing forwarded to native NSWindow helper subprocess (pinned upstream has no overlay API); browser canvas mirror. Flag: SKYDIVE_OVERLAY. |
 | S6 | shipped, mocked-test verified, unverified on real Mac | Overlay styling (color, background, size) sent with every draw command; per-device persistence. Flag: SKYDIVE_OVERLAY. |
@@ -276,19 +276,19 @@ No all-app control, provider retention guarantee, or speed parity is claimed.
 | S8 | shipped, mocked-test verified, unverified on real Mac | Action speed profiles wired into dispatch timing: mouse-move duration, typing delay and wait-between-actions from the selected profile, re-read per action. Flag: SKYDIVE_ACTION_SPEED. |
 | S9 | shipped, mocked-test verified, unverified on real Mac | Model speed tiers wired into provider calls: Fastest halves timeout, lowers max_tokens to provider minimum, disables reasoning budget (think=false); Default unchanged. Flag: SKYDIVE_MODEL_SPEED. |
 | S10 | shipped, mocked-test verified, unverified on real Mac | Unified Stop wired to a real key listener: two Esc presses within 1s call session stop (pynput, injectable for tests). Flag: SKYDIVE_UNIFIED_STOP. |
-| S11 | DONE | Minimise does not stop (X on panel doesn't end task, visible running state). Flag: SKYDIVE_MINIMIZE_NOT_STOP. |
+| S11 | contract-only, needs wiring | Minimise does not stop (X on panel doesn't end task, visible running state). Flag: SKYDIVE_MINIMIZE_NOT_STOP. |
 | S12 | shipped, mocked-test verified, unverified on real Mac | Takeover pause (physical input pauses agent, input priority gate); dispatch target check refuses input when focus moved to an unapproved window. Flag: SKYDIVE_TAKEOVER. |
-| S13 | DONE | Confirmation countdown (3s cancellable for send/post/pay/delete/overwrite/submit/credentials). Flag: SKYDIVE_CONFIRM_COUNTDOWN. |
-| S14 | DONE | Real-time safety block (pre-dispatch policy, action_blocked_by_safety error). Flag: SKYDIVE_SAFETY_BLOCK. |
-| S15 | DONE | Permission matrix in UI (Screen Recording, Accessibility, Post events, Input Monitoring, Microphone) with typed errors and how-to-grant hints. Flag: SKYDIVE_PERMISSION_MATRIX. |
+| S13 | contract-only, needs wiring | Confirmation countdown (3s cancellable for send/post/pay/delete/overwrite/submit/credentials). Flag: SKYDIVE_CONFIRM_COUNTDOWN. |
+| S14 | contract-only, needs wiring | Real-time safety block (pre-dispatch policy, action_blocked_by_safety error). Flag: SKYDIVE_SAFETY_BLOCK. |
+| S15 | contract-only, needs wiring | Permission matrix in UI (Screen Recording, Accessibility, Post events, Input Monitoring, Microphone) with typed errors and how-to-grant hints. Flag: SKYDIVE_PERMISSION_MATRIX. |
 | S16 | shipped, mocked-test verified, unverified on real Mac | Global shortcut registered via listener (default Control+Space) calling session start. Flag: SKYDIVE_GLOBAL_SHORTCUT. |
 | S17 | shipped, mocked-test verified, unverified on real Mac | Floating panel: NSPanel helper (floating level, top-center, draggable, minimise without stopping) via native subprocess contract; stop/pause forwarded to session controller. Flag: SKYDIVE_FLOATING_PANEL. |
-| S18 | DONE | Custom instructions (per-user text field injected into planner, stored locally). Flag: SKYDIVE_CUSTOM_INSTRUCTIONS. |
-| S19 | DONE | Usage meter (local counter of session seconds/actions, soft pause at %, notices at 10/25/50/75/90). Flag: SKYDIVE_USAGE_METER. |
+| S18 | shipped, mocked-test verified, unverified on real Mac | Custom instructions (per-user text field injected into planner, stored locally). Flag: SKYDIVE_CUSTOM_INSTRUCTIONS. |
+| S19 | contract-only, needs wiring | Usage meter (local counter of session seconds/actions, soft pause at %, notices at 10/25/50/75/90). Flag: SKYDIVE_USAGE_METER. |
 | S20 | shipped, tested, unverified on real Mac | No-retention assertion: session baseline scan of capture/audio temp dirs, working directory and registered writer paths; new/modified media fails with media_retention_detected. Flag: SKYDIVE_NO_RETENTION. |
-| S21 | DONE | Guide and Act modes (Guide draws/explains, Act executes after approval). Flag: SKYDIVE_GUIDE_ACT. |
-| S22 | DONE | Latency measurement (first-frame, first-action, frame drops, action-to-next-frame, 100 samples). Flag: SKYDIVE_LATENCY. |
-| S23 | DONE | Limitations surfaced (waiting on app, exact missing permission). Flag: SKYDIVE_LIMITATIONS_SURFACED. |
+| S21 | contract-only, needs wiring | Guide and Act modes (Guide draws/explains, Act executes after approval). Flag: SKYDIVE_GUIDE_ACT. |
+| S22 | contract-only, needs wiring | Latency measurement (first-frame, first-action, frame drops, action-to-next-frame, 100 samples). Flag: SKYDIVE_LATENCY. |
+| S23 | contract-only, needs wiring | Limitations surfaced (waiting on app, exact missing permission). Flag: SKYDIVE_LIMITATIONS_SURFACED. |
 
 ### Offline browser mock lab
 

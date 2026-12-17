@@ -345,3 +345,20 @@ When an exact-window source is available and reviewed:
    and duration. The mocked timing test is not evidence of native timing.
 
 Report OS/architecture, redacted doctor status, and test results only.
+
+## Wiring pass checklist (FIX1-FIX7) — all UNVERIFIED on real Mac
+
+Run each step on a physical Mac with the named flag set to `on` in the
+shell environment (never edit any `.env*` file). Record actual output.
+
+1. **Retention failure (S20)** — Command:
+   `SKYDIVE_NO_RETENTION=on python3 -c "from pathlib import Path; from app.engine.no_retention import start_retention_session, assert_no_media_persisted; s=start_retention_session([Path('/tmp/skydive-capture')]); Path('/tmp/skydive-capture').mkdir(exist_ok=True); Path('/tmp/skydive-capture/frame_1.jpg').write_bytes(b'x'); assert_no_media_persisted('capture', session=s)"`
+   Expected: raises `MediaRetentionError: media_retention_detected: /tmp/skydive-capture/frame_1.jpg`. Delete the fake file afterwards and re-run without writing it: expected `RetentionAssertion(passed=True, ...)`.
+2. **Target mismatch (S4/S12)** — Focus Safari, approve TextEdit, then run a guarded `key_type` via `MacOSInputBackend` with `approved_bundle="com.apple.TextEdit"` and an approval token. Expected: `NativeError: input_target_mismatch` and an `input_target_mismatch` audit row; nothing typed.
+3. **Protected field (S4)** — Focus a password field in the approved app and repeat step 2 with the correct approved bundle. Expected: `NativeError: input_protected_field`; nothing typed. Repeat with no approval token in a normal field: expected `input_approval_missing`.
+4. **Overlay draw (S5-S7)** — `SKYDIVE_OVERLAY=on python3 -m app.native.overlay_helper` is driven by `OverlayManager.add_shape(create_circle(...))` with the target window id. Expected: transparent circle drawn over the target window; `clear_all()` removes it. Helper alone on non-macOS prints `{"error": "skydive_requires_macos"}`.
+5. **Model tier (S9)** — Set tier Fastest (`SKYDIVE_MODEL_SPEED=on`, save tier), time `OllamaClient.complete(...)` against Default. Expected: request carries `think=false`, `num_predict=16`, read timeout halved (150s vs 300s); Fastest visibly returns sooner on a long prompt.
+6. **Action profile (S8)** — `SKYDIVE_ACTION_SPEED=on`, save Deliberate profile, dispatch `mouse_move`/`key_type` with no explicit duration. Expected: slow move (1000ms) and typing (100ms/char), 500ms between actions; switch to Fast and repeat: 100ms move, 10ms typing, 50ms between actions.
+7. **Floating panel (S17)** — `SKYDIVE_FLOATING_PANEL=on`, `PanelController.show()`. Expected: NSPanel at top center above other windows, draggable; minimise it and confirm the task keeps running; Stop/Pause buttons reach the session controller.
+8. **Double-Esc stop (S10)** — `SKYDIVE_UNIFIED_STOP=on`, start `DoubleEscListener` (requires pynput + Input Monitoring), press Esc twice within one second. Expected: session stop fires once; two presses more than one second apart do not stop.
+9. **Control+Space start (S16)** — `SKYDIVE_GLOBAL_SHORTCUT=on`, start `GlobalShortcutListener`, press Control+Space from another app. Expected: session start fires.
