@@ -288,7 +288,7 @@ No all-app control, provider retention guarantee, or speed parity is claimed.
 | S20 | shipped, tested, unverified on real Mac | No-retention assertion: session baseline scan of capture/audio temp dirs, working directory and registered writer paths; new/modified media fails with media_retention_detected. Flag: SKYDIVE_NO_RETENTION. |
 | S21 | shipped, runtime-verified on Linux mocks, unverified on real Mac | Guide/Act routed through SessionController mode field: Guide draws overlay, zero input; Act dispatches exactly one approved action. Flag: SKYDIVE_GUIDE_ACT. |
 | S22 | shipped, runtime-verified on Linux mocks, unverified on real Mac | Latency recorded from capture loop + dispatch in SessionController (first-frame/action, drops, action-to-next-frame), persisted to last-100 store. Flag: SKYDIVE_LATENCY. |
-| S23 | contract-only, needs wiring | Limitations surfaced (waiting on app, exact missing permission). Flag: SKYDIVE_LIMITATIONS_SURFACED. |
+| S23 | shipped, runtime-verified on Linux mocks, unverified on real Mac | Limitations emitted as typed events from SessionController: waiting_on_app on slow target, exact missing permission + typed error. Flag: SKYDIVE_LIMITATIONS_SURFACED. |
 
 ### Offline browser mock lab
 

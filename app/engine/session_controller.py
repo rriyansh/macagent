@@ -9,11 +9,12 @@ default-off semantics: a disabled feature is a pass-through.
 """
 from __future__ import annotations
 
+import asyncio
 import os
 from typing import Awaitable, Callable
 
 from . import (confirm_countdown, floating_panel, guide_act,
-               latency, minimize_not_stop,
+               latency, limitations, minimize_not_stop,
                overlay, permission_matrix, safety_block, usage_meter)
 from .confirm_countdown import ConfirmationCountdown, is_dangerous_action
 from .. import audit
@@ -48,6 +49,7 @@ class SessionController:
         self.latency = latency.LatencyTracker(session_id, clock=clock)
         self._seen_frame = False
         self._seen_action = False
+        self.limitation_events: list[dict] = []
 
     def on_frame(self, dropped: bool = False) -> None:
         """S22: capture loop reports every frame (incl. drops)."""
@@ -57,6 +59,33 @@ class SessionController:
             self._seen_frame = True
             self.latency.mark_first_frame()
         self.latency.mark_frame(dropped=dropped)
+
+    def surface_limitations(self, doctor_output=None, mode="live",
+                            app_responsive=True, model_ready=True,
+                            network_latency_ms=0) -> list[dict]:
+        """S23: emit typed limitation events to UI state."""
+        found = limitations.detect_limitations(
+            doctor_output, mode, app_responsive, model_ready,
+            network_latency_ms)
+        events = [{"type": item.type.value, "message": item.message,
+                   "name": item.name, "actionable": item.actionable,
+                   "suggested_action": item.suggested_action,
+                   "error_code": (f"skydive_requires_{item.name}"
+                                  if item.name else None)}
+                  for item in found]
+        for event in events:
+            self.events.append(f"limitation:{event['type']}")
+        self.limitation_events = events
+        return events
+
+    async def check_target_app(self, probe, timeout_s: float = 2.0) -> bool:
+        """Slow target app -> typed waiting_on_app event."""
+        try:
+            await asyncio.wait_for(probe(), timeout_s)
+            return True
+        except (asyncio.TimeoutError, TimeoutError):
+            self.surface_limitations(app_responsive=False)
+            return False
 
     def persist_latency(self, path=None):
         sample = self.latency.record_sample()
