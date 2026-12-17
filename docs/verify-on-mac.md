@@ -362,3 +362,73 @@ shell environment (never edit any `.env*` file). Record actual output.
 7. **Floating panel (S17)** — `SKYDIVE_FLOATING_PANEL=on`, `PanelController.show()`. Expected: NSPanel at top center above other windows, draggable; minimise it and confirm the task keeps running; Stop/Pause buttons reach the session controller.
 8. **Double-Esc stop (S10)** — `SKYDIVE_UNIFIED_STOP=on`, start `DoubleEscListener` (requires pynput + Input Monitoring), press Esc twice within one second. Expected: session stop fires once; two presses more than one second apart do not stop.
 9. **Control+Space start (S16)** — `SKYDIVE_GLOBAL_SHORTCUT=on`, start `GlobalShortcutListener`, press Control+Space from another app. Expected: session start fires.
+
+## Wiring pass 2 checklist (eight features + overlay paint + onboarding + session loop) — all UNVERIFIED on real Mac
+
+Everything below is runtime-verified on Linux mocks only. Run on a
+physical Mac, record actual output, paste results back before any
+feature is called verified on real Mac. Set flags in the shell
+environment only; never edit any `.env*` file.
+
+1. **Onboarding permissions** — Command: start the app, open
+   `http://127.0.0.1:8765/onboarding.html`, click Screen Recording,
+   Accessibility, Input Monitoring rows in turn. Expected: macOS
+   prompt (CGRequestScreenCaptureAccess /
+   AXIsProcessTrustedWithOptions prompt / CGRequestListenEventAccess);
+   if denied, the matching System Settings Privacy pane opens with
+   guidance text; after granting and returning, each row shows `ok`.
+   Toggle Microphone on and click its row: expected AVCaptureDevice
+   prompt, row appears only while toggled.
+2. **Provider: ChatGPT plan** — Command: `codex login` in Terminal,
+   then choose "ChatGPT plan", click Refresh, click Connect.
+   Expected: green "● Connected", `~/.macagent/provider.json` contains
+   `"provider": "chatgpt:"` and no API key. Logged out: expected
+   `codex_not_logged_in` with "Run `codex login`…" guidance.
+3. **Provider: API key** — Choose "API key", pick openai
+   (OPENAI_API_KEY), paste a key, Connect. Expected: green Connected
+   after probe of `GET /v1/models`; key only in
+   `~/.macagent/provider.json` (mode 0600), no `.env*` changed
+   (`git status` clean for env files). Bad key: `provider_probe_failed`.
+4. **Provider: local** — Run `ollama serve`, choose Local, URL
+   `http://localhost:11434`, Fetch Models, pick a model, Connect.
+   Expected: dropdown populated from `/api/tags`, green Connected.
+   Server stopped: `local_server_unreachable`.
+5. **Real capture session (S1/S22)** — `SKYDIVE_LIVE_CAPTURE=on
+   SKYDIVE_LATENCY=on`, start a session on an approved window.
+   Expected: change-gated frames 1-5 fps, max 1280x720, JPEG 60;
+   disconnect client: capture stops within 500ms; latency sample
+   appended to `~/.macagent/latency/latency.jsonl` with first-frame,
+   first-action, drops, action-to-next-frame populated.
+6. **Overlay paint (S5-S7/S21)** — `SKYDIVE_OVERLAY=on
+   SKYDIVE_GUIDE_ACT=on`, Guide-draw a circle, arrow, rectangle,
+   freehand, text and flowchart diamond on the target window.
+   Expected: each shape actually painted (2px stroke, semi-transparent
+   fill, arrowhead, label) in adapter coordinates over the target, not
+   mirrored; target app keeps focus (non-activating panel); clear-all
+   redraws empty.
+7. **Confirmed action + countdown (S13/S14)** — `SKYDIVE_CONFIRM_COUNTDOWN=on
+   SKYDIVE_SAFETY_BLOCK=on`, trigger a send/delete-category action.
+   Expected: 3s countdown, action fires once after it; repeat and
+   cancel mid-countdown: nothing dispatched. Trigger an action
+   targeting a denylisted app: `action_blocked_by_safety` + audit row,
+   nothing dispatched.
+8. **Panel minimise (S11/S17)** — `SKYDIVE_MINIMIZE_NOT_STOP=on
+   SKYDIVE_FLOATING_PANEL=on`, close/minimise the floating panel
+   mid-task. Expected: panel hides, task keeps running, running
+   indicator remains visible.
+9. **Usage pause (S19)** — `SKYDIVE_USAGE_METER=on` with a short
+   configured limit, run actions past the soft-pause percentage.
+   Expected: session soft-pauses, `usage_soft_pause` audit row,
+   further dispatch refused with `usage_soft_pause`.
+10. **Permission matrix + limitations (S15/S23)** — Revoke one
+    permission, restart with `SKYDIVE_PERMISSION_MATRIX=on
+    SKYDIVE_LIMITATIONS_SURFACED=on`, `GET /api/permissions/matrix`.
+    Expected: that row `missing` with exact `skydive_requires_<name>`
+    error and how-to-grant hint; slow target app surfaces typed
+    `waiting_on_app` event.
+11. **Double-Esc stop (S10)** — `SKYDIVE_UNIFIED_STOP=on`, start
+    session, press Esc twice within 1s. Expected: stop fires once,
+    capture halts; presses >1s apart do not stop.
+12. **Global shortcut stop/start (S16)** — `SKYDIVE_GLOBAL_SHORTCUT=on`,
+    press Control+Space from another app. Expected: session start
+    fires; Stop button also stops the session.
